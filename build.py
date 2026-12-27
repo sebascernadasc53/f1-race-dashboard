@@ -1,7 +1,12 @@
-"""Genera la página estática en site/: python build.py"""
+"""Genera la página estática en site/: python build.py
 
+Para preparar antes el modo reproducción de una carrera: python build.py --replay 2026 Monza
+"""
+
+import argparse
 import hashlib
 import json
+import shutil
 from pathlib import Path
 
 import pandas as pd
@@ -23,9 +28,11 @@ from f1_dashboard.charts import (
 )
 from f1_dashboard.fastest import fastest_laps, fastest_table
 from f1_dashboard.gaps import lap_ends, lap_gaps, starting_grid
+from f1_dashboard.overtake import overtake_lines
 from f1_dashboard.pace import lap_times, race_pace
 from f1_dashboard.phases import race_phases
 from f1_dashboard.pits import pit_passes
+from f1_dashboard.replay import build_replay, fetch_circuit
 from f1_dashboard.stewards import describe, stewards_decisions
 from f1_dashboard.stints import driver_stints, pit_stops
 from f1_dashboard.weather import race_weather, rain_periods
@@ -33,6 +40,7 @@ from f1_dashboard.weather import race_weather, rain_periods
 ROOT = Path(__file__).parent
 RACES = ROOT / "data" / "races"
 TELEMETRY = ROOT / "data" / "telemetry"
+REPLAYS = ROOT / "data" / "replays"
 SITE = ROOT / "site"
 FIRST_YEAR = 2023  # OpenF1 no tiene datos anteriores
 LAST_WITHOUT_PITS = 9094  # OpenF1 no tiene /pit de las primeras carreras de 2023
@@ -186,7 +194,78 @@ def load_fastest(session_key: int, race: dict) -> dict:
     return fastest
 
 
+def download_replay(year: int, circuit: str) -> None:
+    """Descarga las posiciones en pista y el resto de datos del modo reproducción."""
+    races = get_races(year)
+    names = races[["circuit_short_name", "location"]].apply(lambda column: column.str.casefold())
+    found = races[names.eq(circuit.casefold()).any(axis=1) & ~races["is_cancelled"]]
+    if found.empty:
+        raise SystemExit(f"No hay ninguna carrera en {circuit}. Circuitos: {', '.join(races['circuit_short_name'])}")
+    race = found.iloc[0]
+    session_key = int(race["session_key"])
+    print(f"Descargando el modo reproducción de la carrera {session_key} (un par de minutos)")
+    endpoints = (
+        "laps",
+        "intervals",
+        "position",
+        "drivers",
+        "stints",
+        "race_control",
+        "session_result",
+        "weather",
+        "pit",
+        "overtakes",
+    )
+    tables = {name: fetch(name, session_key=session_key) for name in endpoints}
+    missing = [name for name, table in tables.items() if table.empty and name not in ("pit", "overtakes")]
+    if missing:
+        raise SystemExit(f"OpenF1 no tiene datos de: {', '.join(missing)}")
+    start = pd.to_datetime(tables["laps"]["date_start"], format="ISO8601", utc=True).min()
+    since = {"date>": (start - pd.Timedelta(minutes=2)).isoformat()}
+    locations = {
+        int(number): fetch("location", session_key=session_key, driver_number=int(number), **since)
+        for number in tables["drivers"]["driver_number"].unique()
+    }
+    if all(data.empty for data in locations.values()):
+        raise SystemExit("OpenF1 no tiene las posiciones en pista de esta carrera")
+    meeting = fetch("meetings", meeting_key=int(race["meeting_key"])).iloc[0]
+    lines = overtake_lines(year, race["circuit_short_name"])
+    if year >= 2026 and lines is None:
+        print("Sin modo overtake: faltan las líneas de este circuito en f1_dashboard/overtake.py")
+    replay = build_replay(tables, locations, fetch_circuit(meeting["circuit_info_url"]), lines)
+    REPLAYS.mkdir(parents=True, exist_ok=True)
+    content = json.dumps(replay, ensure_ascii=False, separators=(",", ":"))
+    (REPLAYS / f"{session_key}.json").write_text(content, encoding="utf-8")
+
+
+def write_replays(races: pd.DataFrame) -> None:
+    """Copia a site/ el modo reproducción con las carreras que haya en data/replays/."""
+    folder = SITE / "replays"
+    folder.mkdir(parents=True, exist_ok=True)
+    available = []
+    for race in races.sort_values("date_start", ascending=False).itertuples():
+        path = REPLAYS / f"{race.session_key}.json"
+        if not path.exists():
+            continue
+        shutil.copyfile(path, folder / path.name)
+        version = hashlib.sha256(path.read_bytes()).hexdigest()[:8]
+        name = f"{race.circuit_short_name} {race.year}"
+        available.append({"key": race.session_key, "name": name, "version": version})
+    data = json.dumps(available, ensure_ascii=False).replace("<", "\\u003c")
+    template = (ROOT / "templates" / "replay.html").read_text(encoding="utf-8")
+    (SITE / "replay.html").write_text(template.replace("__REPLAYS__", data), encoding="utf-8")
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Genera la página estática en site/")
+    parser.add_argument(
+        "--replay", nargs=2, metavar=("AÑO", "CIRCUITO"), help="descarga antes el modo reproducción de esa carrera"
+    )
+    options = parser.parse_args()
+    if options.replay:
+        year, circuit = options.replay
+        download_replay(int(year), circuit)
+
     races = finished_races()
     charts = SITE / "charts"
     charts.mkdir(parents=True, exist_ok=True)
@@ -241,6 +320,7 @@ def main() -> None:
     template = (ROOT / "templates" / "index.html").read_text(encoding="utf-8")
     (SITE / "index.html").write_text(template.replace("__RACES__", data), encoding="utf-8")
     (SITE / "plotly.min.js").write_text(get_plotlyjs(), encoding="utf-8")
+    write_replays(races)
     print(f"Página generada en site/ con {len(races)} carreras")
 
 

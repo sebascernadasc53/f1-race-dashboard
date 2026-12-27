@@ -1,0 +1,916 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Modo reproducción · F1 Race Dashboard</title>
+<style>
+  :root { color-scheme: dark; --bg: #17171c; --panel: #1f1f26; --line: #33333d; --ink: #e8e8ea; --soft: #a0a0a8; --accent: #7aa7f0; --yellow: #ffd12a; --red: #ff5a52; --green: #4cd07d; --purple: #cf8bff; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.35 system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+  a { color: var(--accent); }
+  h2 { margin: 0; font-size: 12px; font-weight: 600; color: var(--soft); }
+  button, select, input { font: inherit; color: var(--ink); background: #2a2a33; border: 1px solid #44444f; border-radius: 6px; padding: 4px 9px; white-space: nowrap; }
+  button { cursor: pointer; }
+  button:hover { background: #363641; }
+  button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 600; }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+  .panel { background: var(--panel); border-radius: 8px; padding: 8px 10px; min-width: 0; min-height: 0; }
+
+  #app { display: grid; height: 100vh; gap: 8px; padding: 8px; grid-template: "controls controls controls" auto "status status status" 92px "tower map side" minmax(0, 1fr) "tower events side" 168px / 484px minmax(0, 1fr) minmax(280px, 24vw); }
+  .controls { grid-area: controls; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+  .controls > div { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+  #lap-form { display: flex; align-items: center; gap: 5px; }
+  .controls label { color: var(--soft); display: flex; align-items: center; gap: 5px; }
+  #play { min-width: 118px; font-weight: 600; background: var(--accent); border-color: var(--accent); color: var(--bg); }
+  #clock { font-size: 20px; font-weight: 600; min-width: 76px; text-align: center; }
+  #lap-input { width: 58px; }
+  #seen { width: 150px; padding: 0; accent-color: var(--accent); }
+  .back { margin-left: auto; }
+
+  .status { grid-area: status; display: grid; grid-template-columns: 150px 210px minmax(0, 1fr) auto; gap: 8px; }
+  .lap { font-size: 32px; font-weight: 700; line-height: 1.15; }
+  .lap small { font-size: 17px; color: var(--soft); font-weight: 400; }
+  #flag { display: flex; align-items: center; justify-content: center; text-align: center; font-size: 17px; font-weight: 700; background: #29543a; color: #fff; }
+  #flag[data-kind="yellow"], #flag[data-kind="SC"], #flag[data-kind="VSC"] { background: var(--yellow); color: #17171c; }
+  #flag[data-kind="RED"] { background: #c4261d; }
+  #flag[data-kind="wait"], #flag[data-kind="end"] { background: #3a3a46; }
+  #messages { list-style: none; margin: 2px 0 0; padding: 0; height: 58px; overflow-y: auto; }
+  #messages li { display: flex; gap: 8px; color: var(--soft); }
+  #messages li.new { color: var(--ink); font-weight: 600; }
+  #messages time, #events time { color: var(--soft); font-weight: 400; flex: none; min-width: 30px; }
+  .chip { flex: none; align-self: center; width: 14px; height: 10px; border-radius: 2px; background: #55555f; }
+  .chip[data-flag*="YELLOW"] { background: var(--yellow); }
+  .chip[data-flag="RED"] { background: var(--red); }
+  .chip[data-flag="GREEN"], .chip[data-flag="CLEAR"] { background: var(--green); }
+  .chip[data-flag="BLACK AND WHITE"] { background: linear-gradient(135deg, #fff 50%, #000 50%); }
+  .chip[data-flag="CHEQUERED"] { background: repeating-conic-gradient(#fff 0 25%, #000 0 50%) 0 0 / 7px 5px; }
+  .weather { display: grid; grid-template-columns: repeat(5, auto); gap: 0 18px; align-content: center; }
+  .weather dt { color: var(--soft); font-size: 12px; }
+  .weather dd { margin: 0; font-size: 17px; font-weight: 600; white-space: nowrap; }
+
+  .tower { grid-area: tower; display: flex; flex-direction: column; padding: 8px 6px; }
+  .tower-head, .driver { display: grid; grid-template-columns: 24px 54px 62px 58px 28px 70px 48px minmax(0, 1fr); align-items: center; gap: 4px; text-align: right; }
+  .tower-head { color: var(--soft); font-size: 12px; padding: 0 6px 4px; }
+  .tower-head :nth-child(2), .tower-head :last-child { text-align: left; }
+  #tower { position: relative; flex: 1; min-height: 0; }
+  .driver { position: absolute; left: 0; right: 0; top: 0; width: 100%; padding: 0 6px; background: none; border: 0; border-top: 1px solid #2a2a33; border-radius: 0; font-size: 14px; transition: transform .5s; }
+  .driver[aria-pressed="true"] { background: #343c4e; color: var(--ink); font-weight: 400; }
+  .driver .code { text-align: left; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+  .driver .code i { width: 4px; height: 16px; border-radius: 2px; }
+  .driver.off { color: #85858f; }
+  .driver.leader { background: #2f2f3a; }
+  .driver.leader[aria-pressed="true"] { background: #343c4e; }
+  .driver .place { background: #fff; color: #17171c; font-weight: 700; line-height: 1.15; border-radius: 4px; text-align: center; }
+  .driver.off .place { background: #3d3d49; color: var(--soft); }
+  .driver.leader .place { background: #c4261d; color: #fff; }
+  .ot { justify-self: center; }
+  .ot.on { background: var(--green); color: #17171c; font-size: 11px; font-weight: 700; line-height: 17px; padding: 0 4px; border-radius: 3px; }
+  .no-overtake .tower-head, .no-overtake .driver { grid-template-columns: 24px 54px 62px 58px 0 70px 48px minmax(0, 1fr); }
+  .no-overtake .ot { visibility: hidden; }
+  .race { color: var(--purple); }
+  .own { color: var(--green); }
+  .deleted { text-decoration: line-through; color: var(--soft); }
+  .tyre { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+  .tyre b { width: 18px; height: 18px; border: 2px solid; border-radius: 50%; font-size: 11px; line-height: 14px; text-align: center; }
+  .tyre b.fresh { color: #17171c; }
+  .badges { display: flex; gap: 3px; overflow: hidden; }
+  .badges span { flex: none; font-size: 11px; font-weight: 600; line-height: 16px; padding: 0 4px; border-radius: 3px; background: #3d3d49; color: var(--ink); }
+  .badges .penalty { background: #c4261d; color: #fff; }
+  .badges .served { background: none; box-shadow: inset 0 0 0 1px #c4261d; }
+  .badges .investigated { background: var(--yellow); color: #17171c; }
+  .badges .warning { background: linear-gradient(135deg, #fff 50%, #000 50%); width: 16px; }
+
+  .map { grid-area: map; display: flex; flex-direction: column; }
+  .map svg { flex: 1; min-height: 0; width: 100%; }
+  .map-head { display: flex; justify-content: space-between; gap: 12px; }
+  #yellow-text { font-weight: 600; color: var(--yellow); min-height: 19px; }
+  .track { fill: none; stroke: #55555f; stroke-width: 9; stroke-linejoin: round; }
+  .track[data-kind="RED"] { stroke: #c4261d; }
+  .track[data-kind="SC"], .track[data-kind="VSC"] { stroke: #9a7f1d; }
+  .sector { fill: none; stroke: none; stroke-width: 15; }
+  .sector[data-kind="yellow"], .sector[data-kind="double"] { stroke: var(--yellow); }
+  .sector[data-kind="double"] { stroke-width: 22; }
+  .sector[data-kind="slippery"] { stroke: #ff9d3c; stroke-dasharray: 10 8; }
+  svg text { fill: var(--ink); font-family: inherit; }
+  .corner { font-size: calc(13px * var(--k, 1)); fill: #85858f; text-anchor: middle; dominant-baseline: middle; }
+  .car { cursor: pointer; }
+  .car circle { fill: var(--team); stroke: var(--bg); stroke-width: 2; }
+  .car text { font-size: calc(15px * var(--k, 1)); font-weight: 700; paint-order: stroke; stroke: var(--panel); stroke-width: calc(4px * var(--k, 1)); }
+  .car .place { display: none; text-anchor: middle; dominant-baseline: central; fill: #fff; stroke: #17171c; }
+  .car.leader circle { stroke: #fff; stroke-width: 3; }
+  .car.leader .place { display: block; }
+  .car.lapped circle { stroke: var(--accent); stroke-width: 4; }
+  .car.lapped .code { fill: var(--accent); }
+  .car.selected circle { fill: var(--panel); stroke: var(--team); stroke-width: 3; }
+  .car.selected.lapped circle { stroke: var(--accent); }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--soft); font-size: 12px; }
+  .legend span { display: flex; align-items: center; gap: 5px; }
+  .legend i { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--soft); }
+  .legend .leader { width: 17px; height: 17px; border-color: #fff; background: #55555f; color: #fff; font: 700 10px/13px system-ui, sans-serif; text-align: center; }
+  .legend .lapped { border-color: var(--accent); background: #55555f; }
+  .car.pit { opacity: .45; }
+
+  .side { grid-area: side; display: grid; grid-template-rows: minmax(0, 1.05fr) minmax(0, 1fr); gap: 8px; }
+  .side > div { display: flex; flex-direction: column; }
+  .side svg { flex: 1; min-height: 0; width: 100%; }
+  .ring { fill: none; stroke: #44444f; stroke-width: 6; }
+  .tick { stroke: #6a6a76; stroke-width: 1.5; }
+  .leader-line { stroke: #55555f; stroke-width: 1; }
+  #circle .car .place { font-size: 9px; stroke-width: 2px; }
+  #circle .car .code { font-size: 10px; text-anchor: middle; dominant-baseline: central; stroke-width: 3px; }
+  #circle .hint { font-size: 10px; fill: var(--soft); text-anchor: middle; }
+  .gaps-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px; align-items: center; }
+  .gaps-head div { display: flex; gap: 3px; }
+  .gaps-head button, .filters button { font-size: 12px; padding: 1px 8px; }
+  #gaps { position: relative; flex: 1; min-height: 0; }
+  #gaps svg { position: absolute; inset: 0; height: 100%; }
+  #gaps text { font-size: 11px; }
+  #gaps .axis { fill: var(--soft); }
+  #gaps .grid { stroke: #33333d; }
+  #gaps .zero { stroke: #85858f; }
+  #gaps .cursor { stroke: var(--soft); }
+  #gaps path { fill: none; stroke-width: 2; stroke-linejoin: round; }
+  #tip { position: absolute; top: 4px; pointer-events: none; background: #0f0f13; border: 1px solid #44444f; border-radius: 6px; padding: 5px 8px; font-size: 12px; white-space: nowrap; }
+  #tip i { display: inline-block; width: 10px; height: 3px; margin-right: 5px; vertical-align: middle; }
+
+  .events { grid-area: events; display: flex; flex-direction: column; gap: 6px; }
+  .filters { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+  .filters h2 { margin-right: 6px; }
+  #events { list-style: none; margin: 0; padding: 0; flex: 1; min-height: 0; display: grid; grid-auto-flow: column; grid-template-rows: repeat(auto-fill, 22px); grid-auto-columns: max-content; gap: 0 26px; overflow-x: auto; overflow-y: hidden; }
+  #events li { display: flex; gap: 6px; align-items: center; white-space: nowrap; }
+  #events .icon { width: 18px; text-align: center; }
+  #events i { width: 4px; height: 14px; border-radius: 2px; }
+  #events .new { background: #2d3342; border-radius: 4px; }
+
+  #notice { padding: 24px; }
+  @media (max-width: 1150px) {
+    #app { height: auto; grid-template: "controls" auto "status" auto "map" 56vw "tower" 620px "side" 700px "events" 220px / minmax(0, 1fr); }
+    .status { grid-template-columns: 1fr 1fr; }
+    .status > :nth-child(n+3) { grid-column: 1 / -1; }
+    .weather { gap: 0 12px; justify-content: space-between; }
+  }
+  @media (max-width: 480px) {
+    .tower-head, .driver { grid-template-columns: 20px 44px 50px 48px 22px 58px 38px minmax(0, 1fr); font-size: 12px; gap: 3px; }
+  }
+  @media (max-height: 760px) and (min-width: 1151px) {
+    #app { grid-template-rows: auto 88px minmax(0, 1fr) 120px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .driver { transition: none; } }
+</style>
+</head>
+<body>
+<p id="notice">Cargando la carrera…</p>
+<main id="app" hidden>
+  <div class="controls">
+    <div>
+      <button type="button" id="play">▶ Reproducir</button>
+      <button type="button" data-skip="-30" title="Retroceder 30 segundos">−30 s</button>
+      <button type="button" data-skip="-5" title="Retroceder 5 segundos (←)">−5 s</button>
+      <span id="clock" title="Tiempo desde la salida">0:00:00</span>
+      <button type="button" data-skip="5" title="Avanzar 5 segundos (→)">+5 s</button>
+      <button type="button" data-skip="30" title="Avanzar 30 segundos">+30 s</button>
+    </div>
+    <div>
+      <label for="fine-back">Ajuste fino</label>
+      <button type="button" id="fine-back" data-skip="-0.5" title="Retrasar los datos medio segundo (,)">−0,5</button>
+      <button type="button" data-skip="0.5" title="Adelantar los datos medio segundo (.)">+0,5</button>
+    </div>
+    <label title="Solo llega hasta donde ya has visto">Ya visto <input type="range" id="seen" min="0" max="1" step="1" value="0"></label>
+    <form id="lap-form"><label>Inicio de la vuelta <input type="number" id="lap-input" min="1" required></label> <button>Ir</button></form>
+    <label>Velocidad <select id="speed"><option value="1">1×</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option><option value="30">30×</option></select></label>
+    <button type="button" id="skip-red" hidden>Saltar a la reanudación</button>
+    <button type="button" id="fullscreen" title="Pantalla completa (F)">Pantalla completa</button>
+    <label class="back">Carrera <select id="race"></select></label>
+    <a href="index.html" title="Muestra el resultado de las carreras">Análisis (con resultados)</a>
+  </div>
+
+  <div class="status">
+    <div class="panel"><h2>Vuelta</h2><div class="lap" id="lap"></div></div>
+    <div class="panel" id="flag" role="status"></div>
+    <div class="panel"><h2>Dirección de carrera</h2><ul id="messages"></ul></div>
+    <dl class="panel weather" id="weather" style="margin:0"></dl>
+  </div>
+
+  <div class="panel tower">
+    <div class="tower-head"><span>P</span><span>Piloto</span><span>Líder</span><span>Delante</span><span class="ot" title="Modo overtake disponible">OT</span><span>Última</span><span>Rueda</span><span>Avisos</span></div>
+    <div id="tower"></div>
+  </div>
+
+  <div class="panel map">
+    <div class="map-head"><h2>Posiciones en pista</h2><span id="yellow-text" role="status"></span></div>
+    <svg id="map" role="img" aria-label="Mapa del circuito con la posición de cada coche"></svg>
+    <div class="legend"><span><i class="leader">1</i> Líder</span><span><i class="lapped"></i> Doblado</span><span><i></i> Piloto elegido (hueco, con el color del equipo)</span></div>
+  </div>
+
+  <div class="side">
+    <div class="panel">
+      <h2>Separación en pista (cada marca, 10 s a ritmo de carrera)</h2>
+      <svg id="circle" viewBox="-158 -158 316 316" role="img" aria-label="Posición de cada coche en la vuelta, en tiempo"></svg>
+    </div>
+    <div class="panel">
+      <div class="gaps-head"><h2 id="gaps-title"></h2><div id="gaps-laps" role="group" aria-label="Vueltas que se muestran"></div></div>
+      <div id="gaps"><svg role="img" aria-label="Evolución de las diferencias por vuelta"></svg><div id="tip" hidden></div></div>
+    </div>
+  </div>
+
+  <div class="panel events">
+    <div class="filters" id="filters" role="group" aria-label="Eventos que se muestran"><h2>Eventos</h2></div>
+    <ul id="events"></ul>
+  </div>
+</main>
+<script>
+const replays = __REPLAYS__;
+const $ = id => document.getElementById(id);
+const SVG = "http://www.w3.org/2000/svg";
+const TYRES = { SOFT: ["S", "#ff5a52", "Blando"], MEDIUM: ["M", "#ffd12a", "Medio"], HARD: ["H", "#f2f2f2", "Duro"], INTERMEDIATE: ["I", "#4cd07d", "Intermedio"], WET: ["W", "#5aa2ff", "Lluvia"] };
+const KINDS = { overtake: ["⇅", "Adelantamientos"], fastest: ["⏱", "Vueltas rápidas"], pit: ["🔧", "Boxes"], penalty: ["⚠", "Sanciones"], out: ["✕", "Abandonos"], race: ["⚑", "Carrera"] };
+const LAP_RANGES = [5, 10, 20, 0];
+const NEW = 8; // segundos que se destaca lo recién ocurrido
+// Huecos para los nombres del círculo: radio y giro respecto al coche, del más cercano al más lejano
+const LABEL_PLACES = [0, 0.15, -0.15, 0.3, -0.3, 0.45, -0.45, 0.6, -0.6, 0.8, -0.8]
+  .flatMap(turn => [118, 131, 144, 82, 69, 56].map(radius => [radius, turn]))
+  .sort((a, b) => Math.abs(a[0] - 100) + Math.abs(a[1]) * 90 - Math.abs(b[0] - 100) - Math.abs(b[1]) * 90);
+const CAR_SIZE = 9, DOT_SIZE = 5; // radio de cada coche en el mapa y en el círculo
+const LEADER_SIZE = 1.5; // cuánto más grande se ve el líder
+const MAX_GAP = 60; // segundos: con más diferencia, un rival no se dibuja en la gráfica
+
+let data = null;
+let drivers = [];
+let key = null; // carrera cargada
+let now = 0; // segundos desde la salida
+let seen = 0; // hasta dónde se ha visto
+let playing = false;
+let speed = 1;
+let last = 0; // instante del último fotograma
+let selected = null;
+let flagged = "clear";
+
+// Preferencias: si no hay almacenamiento, no se recuerdan
+function load(name, fallback) {
+  try { return JSON.parse(localStorage.getItem(`replay-${name}`)) ?? fallback; } catch { return fallback; }
+}
+function save(name, value) {
+  try { localStorage.setItem(`replay-${name}`, JSON.stringify(value)); } catch { /* no se recuerda */ }
+}
+let range = load("range", 10);
+const hiddenKinds = new Set(load("hidden", []));
+
+function html(tag, properties = {}, ...children) {
+  const element = Object.assign(document.createElement(tag), properties);
+  element.append(...children);
+  return element;
+}
+function svg(tag, attributes = {}, ...children) {
+  const element = document.createElementNS(SVG, tag);
+  for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
+  element.append(...children);
+  return element;
+}
+
+// Cuántos elementos de una lista ordenada han ocurrido ya
+function count(list, time, when) {
+  let low = 0, high = list.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (when(list[middle]) <= time) low = middle + 1; else high = middle;
+  }
+  return low;
+}
+const latest = (list, time, when = item => item.t) => list[count(list, time, when) - 1];
+const first = item => item[0];
+
+function lapTime(seconds) {
+  const minutes = Math.floor(seconds / 60);
+  const rest = (seconds - minutes * 60).toFixed(3).padStart(6, "0");
+  return `${minutes}:${rest}`;
+}
+function clock(seconds) {
+  const s = Math.floor(seconds);
+  return `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+}
+function gapText(value) {
+  if (value === null || value === undefined) return "–";
+  if (typeof value === "string") return value.replace(/ LAPS?/, " v");
+  return `+${value.toFixed(value < 100 ? 3 : 1)}`;
+}
+const leaderLap = time => Math.max(1, count(data.lapStarts, time, item => item));
+const phaseEnd = phase => phase.green ?? phase.to;
+
+// ---------- Preparación ----------
+
+function prepare(raw) {
+  data = raw;
+  const { circuit } = data;
+  data.lapStarts = [];
+  const teams = new Set();
+  drivers = data.drivers.map((d, index) => {
+    const path = d.path.map(deltas => {
+      let sum = 0;
+      return Float32Array.from(deltas, delta => sum += delta);
+    });
+    const dashed = teams.has(d.team); // el segundo de cada equipo, en discontinua
+    teams.add(d.team);
+    for (const lap of d.laps) {
+      if (lap.start !== null) data.lapStarts[lap.lap - 1] = Math.min(data.lapStarts[lap.lap - 1] ?? Infinity, lap.start);
+    }
+    return { ...d, index, path, dashed, colour: `#${d.colour}`, ends: new Map(d.laps.filter(l => l.end !== null).map(l => [l.lap, l.end])) };
+  });
+  data.events.forEach(event => { event.lap = leaderLap(event.t); });
+  data.messages.forEach(message => { message.lap = leaderLap(message.t); });
+
+  // Trazado girado como en la señal de televisión y ajustado a 1000 de ancho
+  const angle = circuit.rotation * Math.PI / 180;
+  const turn = (x, y) => [x * Math.cos(angle) - y * Math.sin(angle), -(x * Math.sin(angle) + y * Math.cos(angle))];
+  const turned = circuit.x.map((x, i) => turn(x, circuit.y[i]));
+  const xs = turned.map(first), ys = turned.map(p => p[1]);
+  const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const scale = 1000 / Math.max(right - left, (bottom - top) * 1.4);
+  data.project = (x, y) => {
+    const [a, b] = turn(x, y);
+    return [(a - left) * scale, (b - top) * scale];
+  };
+  data.line = circuit.x.map((x, i) => data.project(x, circuit.y[i]));
+  data.box = [-50, -45, (right - left) * scale + 110, (bottom - top) * scale + 90];
+}
+
+// Posición interpolada (Catmull-Rom) entre los puntos de cada segundo
+function position(driver, time) {
+  const [x, y] = driver.path;
+  if (!x.length) return null;
+  const at = Math.min(Math.max(time - data.pathStart, 0), x.length - 1);
+  const i = Math.floor(at), u = at - i;
+  return [x, y].map(axis => {
+    const b = axis[i], c = axis[Math.min(i + 1, axis.length - 1)];
+    const a = axis[Math.max(i - 1, 0)], d = axis[Math.min(i + 2, axis.length - 1)];
+    return b + 0.5 * u * (c - a + u * (2 * a - 5 * b + 4 * c - d + u * (3 * (b - c) + d - a)));
+  });
+}
+
+// Fracción de la vuelta, medida en tiempo, del punto del trazado más cercano
+function lapFraction([x, y]) {
+  const { circuit } = data;
+  let best = Infinity, index = 0;
+  for (let i = 0; i < circuit.x.length; i++) {
+    const distance = (circuit.x[i] - x) ** 2 + (circuit.y[i] - y) ** 2;
+    if (distance < best) { best = distance; index = i; }
+  }
+  const at = index / circuit.x.length * (circuit.profile.length - 1);
+  const low = Math.floor(at), next = circuit.profile[Math.min(low + 1, circuit.profile.length - 1)];
+  return (circuit.profile[low] + (next - circuit.profile[low]) * (at - low)) / circuit.profile.at(-1);
+}
+
+const isOut = (driver, time) => driver.out !== null && time >= driver.out + 10;
+// OpenF1 da la diferencia de los doblados en vueltas ("+1 LAP") y no en segundos
+const isLapped = (driver, time) => typeof latest(driver.gaps, time, first)?.[1] === "string";
+const inPit = (driver, time) => {
+  const pit = latest(driver.pits, time, first);
+  return Boolean(pit && time < pit[1]);
+};
+
+// ---------- Dibujo fijo de cada carrera ----------
+
+function carMark(driver, radius) {
+  const text = svg("text", { class: "code", x: radius + 4, y: 5 });
+  text.textContent = driver.code;
+  const place = svg("text", { class: "place" });
+  place.textContent = "1";
+  const group = svg("g", { class: "car", style: `--team: ${driver.colour}` }, svg("circle", { r: radius }), place, text);
+  group.addEventListener("click", () => select(driver));
+  return group;
+}
+
+function build() {
+  const { circuit, line } = data;
+  const map = $("map");
+  map.setAttribute("viewBox", data.box.join(" "));
+  const d = points => `M${points.map(p => p.map(v => v.toFixed(1)).join(" ")).join("L")}`;
+  data.track = svg("path", { class: "track", d: `${d(line)}Z` });
+  data.sectorPaths = new Map();
+  const step = circuit.length / line.length;
+  const order = [...circuit.sectors].sort((a, b) => a.from - b.from);
+  order.forEach((sector, i) => {
+    const start = Math.floor(sector.from / step);
+    let end = Math.floor(order[(i + 1) % order.length].from / step);
+    if (end <= start) end += line.length;
+    const points = [];
+    for (let k = start; k <= end; k++) points.push(line[k % line.length]);
+    data.sectorPaths.set(sector.number, svg("path", { class: "sector", d: d(points) }));
+  });
+  // Número de cada curva, en el lado de la pista que quede más despejado
+  const corners = circuit.corners.map(corner => {
+    const [x, y] = data.project(...corner.at);
+    const clearance = p => Math.min(...line.map(q => Math.hypot(q[0] - p[0], q[1] - p[1])));
+    const places = Array.from({ length: 16 }, (_, i) => [x + Math.cos(i * Math.PI / 8) * 26, y + Math.sin(i * Math.PI / 8) * 26]);
+    const best = places.reduce((a, b) => clearance(b) > clearance(a) ? b : a);
+    const text = svg("text", { class: "corner", x: best[0], y: best[1] });
+    text.textContent = corner.label;
+    return text;
+  });
+  // Meta: raya perpendicular al trazado
+  const [a, b] = [line[0], line[2]];
+  const size = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+  const [nx, ny] = [-(b[1] - a[1]) / size * 14, (b[0] - a[0]) / size * 14];
+  const goal = svg("line", { x1: a[0] - nx, y1: a[1] - ny, x2: a[0] + nx, y2: a[1] + ny, stroke: "#fff", "stroke-width": 4 });
+  drivers.forEach(driver => { driver.car = carMark(driver, CAR_SIZE); });
+  map.replaceChildren(data.track, ...data.sectorPaths.values(), goal, ...corners, ...drivers.map(driver => driver.car));
+
+  const circle = $("circle");
+  const seconds = circuit.profile.at(-1);
+  const ticks = [];
+  for (let s = 0; s < seconds; s += 10) {
+    const angle = s / seconds * 2 * Math.PI;
+    const inner = s ? 94 : 86;
+    ticks.push(svg("line", { class: "tick", x1: Math.sin(angle) * inner, y1: -Math.cos(angle) * inner, x2: Math.sin(angle) * 106, y2: -Math.cos(angle) * 106, ...(s ? {} : { style: "stroke:#fff;stroke-width:3" }) }));
+  }
+  const hint = svg("text", { class: "hint", y: 4 });
+  hint.textContent = "↑ meta · giran ↻";
+  drivers.forEach(driver => {
+    driver.dot = carMark(driver, DOT_SIZE);
+    driver.stem = svg("line", { class: "leader-line" });
+  });
+  circle.replaceChildren(svg("circle", { class: "ring", r: 100 }), ...ticks, hint, ...drivers.map(driver => driver.stem), ...drivers.map(driver => driver.dot));
+
+  $("tower").replaceChildren(...drivers.map(driver => {
+    const stripe = html("i");
+    stripe.style.background = driver.colour;
+    driver.cells = ["place", "code", "gap", "interval", "ot", "last", "tyre", "badges"].map(name => html("span", { className: name }));
+    driver.cells[1].append(stripe, driver.code);
+    driver.row = html("button", { type: "button", className: "driver", title: `${driver.name} (${driver.team})` }, ...driver.cells);
+    driver.row.addEventListener("click", () => select(driver));
+    return driver.row;
+  }));
+}
+
+function select(driver) {
+  selected = selected === driver ? null : driver;
+  for (const d of drivers) {
+    d.row.setAttribute("aria-pressed", d === selected);
+    d.car.classList.toggle("selected", d === selected);
+    d.dot.classList.toggle("selected", d === selected);
+  }
+  drawPanels();
+  drawCars();
+}
+
+// ---------- Coches: cada fotograma ----------
+
+let front = null; // último coche dibujado por encima del resto
+let zoom = 1; // cuánto se agrandan los textos del mapa si se ve pequeño
+let order = []; // clasificación en este momento
+
+function drawCars() {
+  const labels = [];
+  const marks = [];
+  const priority = selected ? [selected, ...order.filter(driver => driver !== selected)] : order;
+  for (const driver of priority) {
+    const place = position(driver, now);
+    const visible = place !== null && !isOut(driver, now);
+    for (const element of [driver.car, driver.dot, driver.stem]) element.style.display = visible ? "" : "none";
+    if (!visible) continue;
+    const pit = inPit(driver, now);
+    driver.car.classList.toggle("pit", pit);
+    driver.dot.classList.toggle("pit", pit);
+    const leader = driver === order[0], lapped = !leader && isLapped(driver, now);
+    for (const element of [driver.car, driver.dot]) {
+      element.classList.toggle("leader", leader);
+      element.classList.toggle("lapped", lapped);
+    }
+    const size = leader ? LEADER_SIZE : 1;
+    driver.car.firstChild.setAttribute("r", CAR_SIZE * size * zoom);
+    driver.car.lastChild.setAttribute("x", (CAR_SIZE * size + 4) * zoom);
+    driver.dot.firstChild.setAttribute("r", DOT_SIZE * size);
+    const [x, y] = data.project(...place);
+    driver.car.setAttribute("transform", `translate(${x.toFixed(1)} ${y.toFixed(1)})`);
+    // Si dos nombres se pisan, queda el del mejor clasificado
+    const free = labels.every(([a, b]) => Math.abs(a - x) > 44 * zoom || Math.abs(b - y) > 17 * zoom);
+    driver.car.lastChild.style.display = free ? "" : "none";
+    if (free) labels.push([x, y]);
+    marks.push([driver, lapFraction(place) * 2 * Math.PI]);
+  }
+  // En el círculo, cada nombre va al hueco libre más cercano a su punto
+  if (order[0] && order[0] !== front) {
+    front = order[0];
+    front.car.parentNode.append(front.car); // se dibuja por encima del resto
+    front.dot.parentNode.append(front.dot);
+  }
+  marks.sort((a, b) => a[1] - b[1]);
+  const placed = [];
+  for (const [driver, angle] of marks) {
+    const x = Math.sin(angle), y = -Math.cos(angle);
+    const [labelX, labelY] = LABEL_PLACES
+      .map(([radius, turn]) => [Math.sin(angle + turn) * radius, -Math.cos(angle + turn) * radius])
+      .find(([lx, ly]) => Math.abs(lx) < 146 && placed.every(([a, b]) => Math.abs(a - lx) > 24 || Math.abs(b - ly) > 11)) ?? [x * 118, y * 118];
+    placed.push([labelX, labelY]);
+    driver.dot.setAttribute("transform", `translate(${(x * 100).toFixed(1)} ${(y * 100).toFixed(1)})`);
+    driver.dot.lastChild.setAttribute("x", (labelX - x * 100).toFixed(1));
+    driver.dot.lastChild.setAttribute("y", (labelY - y * 100).toFixed(1));
+    for (const [name, value] of Object.entries({ x1: x * 100, y1: y * 100, x2: labelX, y2: labelY })) driver.stem.setAttribute(name, value.toFixed(1));
+  }
+}
+
+// ---------- Paneles: varias veces por segundo ----------
+
+function classification() {
+  const place = driver => latest(driver.positions, now, first)?.[1] ?? 99;
+  const rows = drivers.map(driver => ({ driver, place: place(driver), out: isOut(driver, now) }));
+  rows.sort((a, b) => a.out - b.out || (a.out ? b.driver.out - a.driver.out : 0) || a.place - b.place);
+  return rows.map(row => row.driver);
+}
+
+function drawTower() {
+  const state = latest(data.stewards, now);
+  const height = $("tower").clientHeight / drivers.length;
+  order.forEach((driver, index) => {
+    const [place, , gap, interval, ot, lastLap, tyre, badges] = driver.cells;
+    const out = isOut(driver, now), pit = !out && inPit(driver, now);
+    const finished = driver.finish !== null && now >= driver.finish;
+    const reading = latest(driver.gaps, now, first);
+    driver.row.style.height = `${height}px`;
+    driver.row.style.transform = `translateY(${index * height}px)`;
+    driver.row.classList.toggle("off", out);
+    place.textContent = out ? "–" : index + 1;
+    gap.textContent = out ? "" : index === 0 ? "Líder" : gapText(reading?.[1]);
+    interval.textContent = out || index === 0 ? "" : gapText(reading?.[2]);
+
+    const period = latest(driver.overtake ?? [], now, first);
+    const overtake = Boolean(period && now < period[1]);
+    ot.textContent = overtake ? "OT" : "";
+    ot.classList.toggle("on", overtake);
+    ot.title = overtake ? "Tiene disponible el modo overtake" : "";
+    driver.row.classList.toggle("leader", index === 0);
+
+    const lap = driver.laps.findLast(l => l.end !== null && l.end <= now && l.time !== null);
+    const deleted = lap?.deleted && lap.deleted <= now;
+    lastLap.textContent = lap ? lapTime(lap.time) : "–";
+    lastLap.className = deleted ? "deleted" : lap?.mark ?? "";
+    lastLap.title = deleted ? "Anulada por límites de pista" : { race: "Vuelta rápida de carrera", own: "Su mejor vuelta" }[lap?.mark] ?? "";
+
+    const set = latest(driver.tyres, now);
+    if (set) {
+      const [letter, colour, name] = TYRES[set.compound] ?? ["?", "#a0a0a8", "Desconocido"];
+      const current = driver.laps.findLast(l => l.start !== null && l.start <= now)?.lap ?? 1;
+      const age = set.age + Math.max(0, current - set.lap);
+      const mark = html("b", { textContent: letter });
+      mark.style.borderColor = colour;
+      // Relleno si se montó nuevo; solo el borde si ya estaba usado
+      if (!set.age) {
+        mark.className = "fresh";
+        mark.style.background = colour;
+      }
+      tyre.replaceChildren(mark, String(age));
+      tyre.title = `${name} ${set.age ? "usado" : "nuevo"} al montarlo, ${age} vueltas en total`;
+    } else tyre.replaceChildren();
+
+    const items = [];
+    const badge = (text, className, title) => items.push(html("span", { textContent: text, className, title }));
+    if (out) badge("OUT", "", "Abandono");
+    if (pit) badge("BOX", "", "En el pit lane");
+    for (const p of state?.penalties ?? []) {
+      if (p.code !== driver.code) continue;
+      const text = { time: `+${p.seconds}s`, drive: "DT", stop: "S&G", reprimand: "REP" }[p.kind];
+      badge(text, p.served === null ? "penalty" : "penalty served", `${p.label}: ${p.reason}${p.served === null ? "" : " (cumplida)"}`);
+    }
+    if (state?.investigated.includes(driver.code)) badge("INV", "investigated", "Bajo investigación");
+    const warning = state?.warnings.find(w => w.code === driver.code);
+    if (warning) badge("\u00a0", "warning", `Bandera blanca y negra: ${warning.reason}`);
+    const limits = state?.limits[driver.code];
+    if (limits) badge(`LP${limits}`, "", `Vueltas anuladas por límites de pista: ${limits}`);
+    if (finished) badge("META", "", "Ha terminado");
+    badges.replaceChildren(...items);
+  });
+}
+
+function drawFlags() {
+  const sectors = new Map();
+  for (const change of data.sectors) {
+    if (change.t > now) break;
+    if (change.sector === null) sectors.clear();
+    else if (change.kind === "clear") sectors.delete(change.sector);
+    else sectors.set(change.sector, change.kind);
+  }
+  for (const [number, path] of data.sectorPaths) path.dataset.kind = sectors.get(number) ?? "";
+  const names = kind => [...sectors].filter(([, k]) => k === kind).map(([n]) => n).sort((a, b) => a - b).join(", ");
+  $("yellow-text").textContent = [["double", "Doble amarilla"], ["yellow", "Amarilla"], ["slippery", "Pista deslizante"]]
+    .filter(([kind]) => names(kind)).map(([kind, text]) => `${text}: sector ${names(kind)}`).join(" · ");
+
+  const phase = data.phases.findLast(p => p.from <= now && now < phaseEnd(p));
+  const restarting = phase?.kind === "RED" && now >= phase.to;
+  const anyYellow = [...sectors.values()].some(kind => kind !== "slippery");
+  if (now <= 0) flagged = ["wait", "Pulsa Reproducir al apagarse los semáforos"];
+  else if (now >= data.finish) flagged = ["end", "Bandera a cuadros"];
+  else if (restarting) flagged = ["SC", "Reanudación tras el safety car"];
+  else if (phase) flagged = [phase.kind, { SC: "SAFETY CAR", VSC: "VIRTUAL SAFETY CAR", RED: "BANDERA ROJA" }[phase.kind]];
+  else if (anyYellow) flagged = ["yellow", "BANDERA AMARILLA"];
+  else flagged = ["clear", "Pista libre"];
+  $("flag").dataset.kind = flagged[0];
+  if ($("flag").textContent !== flagged[1]) $("flag").textContent = flagged[1];
+  data.track.dataset.kind = flagged[0];
+  $("skip-red").hidden = phase?.kind !== "RED";
+}
+
+function drawWeather() {
+  const w = latest(data.weather, now) ?? data.weather[0];
+  if (!w) return;
+  const sides = ["N", "NE", "E", "SE", "S", "SO", "O", "NO"];
+  const values = [["Aire", `${w.air} °C`], ["Pista", w.track === null ? "–" : `${w.track} °C`], ["Humedad", `${w.humidity} %`], ["Viento", `${w.wind} km/h ${sides[Math.round(w.from / 45) % 8]}`], ["Lluvia", w.rain ? "Sí" : "No"]];
+  $("weather").replaceChildren(...values.map(([name, value]) => html("div", {}, html("dt", { textContent: name }), html("dd", { textContent: value.replace(".", ",") }))));
+}
+
+// Las listas solo se rehacen cuando cambia algo, para poder desplazarse por ellas
+function drawList(list, items, row) {
+  const fresh = items.filter(item => now - item.t < NEW).length;
+  const signature = `${key}|${items.length}|${fresh}|${items[0]?.t}|${[...hiddenKinds]}`;
+  if (list.dataset.signature === signature) return;
+  list.dataset.signature = signature;
+  list.replaceChildren(...items.map((item, i) => {
+    const element = row(item);
+    element.classList.toggle("new", i < fresh);
+    return element;
+  }));
+}
+
+function drawFeeds() {
+  const messages = data.messages.slice(0, count(data.messages, now, m => m.t)).reverse();
+  drawList($("messages"), messages, message => {
+    const chip = html("span", { className: "chip" });
+    if (message.flag) chip.dataset.flag = message.flag;
+    return html("li", {}, html("time", { textContent: `V${message.lap}` }), chip, message.text);
+  });
+  const events = data.events.slice(0, count(data.events, now, e => e.t)).filter(e => !hiddenKinds.has(e.kind)).reverse().slice(0, 150);
+  drawList($("events"), events, event => {
+    const parts = [html("time", { textContent: `V${event.lap}` }), html("span", { className: "icon", textContent: KINDS[event.kind][0], title: KINDS[event.kind][1] })];
+    if (event.code) {
+      const stripe = html("i");
+      stripe.style.background = drivers.find(d => d.code === event.code)?.colour;
+      parts.push(stripe, html("b", { textContent: event.code }));
+    }
+    return html("li", {}, ...parts, event.text);
+  });
+}
+
+// Diferencia al completar cada vuelta: positiva si el rival va por detrás
+let hover = null;
+function drawGaps() {
+  const box = $("gaps"), chart = box.firstChild;
+  const running = order.filter(driver => !isOut(driver, now));
+  const reference = selected ?? running[0];
+  const at = running.indexOf(reference);
+  const from = Math.max(0, selected ? at - 3 : 0);
+  const rivals = (selected && at < 0 ? [] : running.slice(from, selected ? at + 4 : 6)).filter(d => d !== reference);
+  $("gaps-title").textContent = reference ? `Diferencia con ${reference.code}${selected ? "" : " (líder)"}` : "Diferencias";
+  const width = box.clientWidth, height = box.clientHeight;
+  if (!reference || !width || !height) return;
+  chart.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  const done = reference.laps.findLast(l => l.end !== null && l.end <= now)?.lap ?? 0;
+  // Una bandera roja junta a todos: las vueltas anteriores a la reanudación ya no dicen nada
+  const green = data.phases.findLast(p => p.kind === "RED" && phaseEnd(p) <= now);
+  const restart = green ? reference.laps.find(l => l.end !== null && l.end > phaseEnd(green))?.lap ?? 1 : 1;
+  const start = Math.max(restart, range ? done - range : 1);
+  const series = rivals.map(driver => {
+    const points = [];
+    for (let lap = start; lap <= done; lap++) {
+      const end = driver.ends.get(lap), other = reference.ends.get(lap);
+      if (end !== undefined && other !== undefined && end <= now && Math.abs(end - other) <= MAX_GAP) points.push([lap, end - other]);
+    }
+    return { driver, points };
+  }).filter(s => s.points.length);
+  const message = text => {
+    const label = svg("text", { class: "axis", x: width / 2, y: height / 2, "text-anchor": "middle" });
+    label.textContent = text;
+    chart.replaceChildren(label);
+    $("tip").hidden = true;
+  };
+  if (done - start < 1) return message("Aparece al completar dos vueltas");
+  if (!series.length) return message(`Sin rivales cercanos a menos de ${MAX_GAP} s`);
+
+  const values = series.flatMap(s => s.points.map(p => p[1]));
+  const low = Math.min(0, ...values), high = Math.max(0, ...values);
+  const margin = Math.max((high - low) * 0.08, 0.3);
+  const [bottom, right, left, top] = [height - 18, width - 38, 34, 8];
+  const x = lap => left + (lap - start) / (done - start) * (right - left);
+  const y = value => top + (value - low + margin) / (high - low + 2 * margin) * (bottom - top);
+  const parts = [];
+  const text = (content, attributes) => {
+    const label = svg("text", attributes);
+    label.textContent = content;
+    parts.push(label);
+  };
+  const step = [0.5, 1, 2, 5, 10, 20, 30].find(s => (high - low + 2 * margin) / s <= 6) ?? 60;
+  for (let v = Math.ceil((low - margin) / step) * step; v <= high + margin; v += step) {
+    parts.push(svg("line", { class: Math.abs(v) < 1e-9 ? "zero" : "grid", x1: left, x2: right, y1: y(v), y2: y(v) }));
+    text(`${v > 0 ? "+" : ""}${+v.toFixed(1)}`.replace(".", ",").replace("-", "−"), { class: "axis", x: left - 5, y: y(v) + 4, "text-anchor": "end" });
+  }
+  const every = Math.ceil((done - start) / 6);
+  for (let lap = done; lap >= start; lap -= every) text(`V${lap}`, { class: "axis", x: x(lap), y: height - 4, "text-anchor": "middle" });
+  const names = [{ code: reference.code, y: y(0) }];
+  for (const { driver, points } of series) {
+    parts.push(svg("path", { d: `M${points.map(([lap, v]) => `${x(lap).toFixed(1)} ${y(v).toFixed(1)}`).join("L")}`, stroke: driver.colour, ...(driver.dashed ? { "stroke-dasharray": "5 4" } : {}) }));
+    const [lap, value] = points.at(-1);
+    parts.push(svg("circle", { cx: x(lap), cy: y(value), r: 4, fill: driver.colour }));
+    names.push({ code: driver.code, y: y(value) });
+  }
+  // Nombres al final de cada línea, separados para que no se pisen
+  names.sort((a, b) => a.y - b.y);
+  names.forEach((name, i) => { if (i) name.y = Math.max(name.y, names[i - 1].y + 12); });
+  for (let i = names.length - 1, limit = bottom + 4; i >= 0; i--, limit -= 12) names[i].y = Math.min(names[i].y, limit);
+  for (const name of names) text(name.code, { x: right + 8, y: name.y + 4 });
+
+  const tip = $("tip");
+  tip.hidden = hover === null;
+  if (hover !== null) {
+    const lap = Math.min(done, Math.max(start, Math.round(start + (hover - left) / (right - left) * (done - start))));
+    parts.push(svg("line", { class: "cursor", x1: x(lap), x2: x(lap), y1: top, y2: bottom }));
+    const rows = series.map(s => [s.driver, s.points.find(p => p[0] === lap)?.[1]]).filter(r => r[1] !== undefined).sort((a, b) => a[1] - b[1]);
+    tip.replaceChildren(html("div", { textContent: `Vuelta ${lap}` }), ...rows.map(([driver, value]) => {
+      const mark = html("i");
+      mark.style.background = driver.colour;
+      return html("div", {}, mark, `${driver.code} ${value > 0 ? "+" : "−"}${Math.abs(value).toFixed(3)}`);
+    }));
+    const toLeft = x(lap) > width / 2;
+    tip.style.left = toLeft ? "" : `${x(lap) + 10}px`;
+    tip.style.right = toLeft ? `${width - x(lap) + 10}px` : "";
+  }
+  chart.replaceChildren(...parts);
+}
+
+function drawPanels() {
+  order = classification();
+  $("clock").textContent = clock(now);
+  $("lap").replaceChildren(String(leaderLap(now)), html("small", { textContent: ` / ${data.laps}` }));
+  if (document.activeElement !== $("seen") || playing) {
+    $("seen").max = Math.max(1, Math.floor(seen));
+    $("seen").value = now;
+  }
+  drawFlags();
+  drawTower();
+  drawWeather();
+  drawFeeds();
+  drawGaps();
+}
+
+// ---------- Reproducción ----------
+
+let panelsAt = 0, savedAt = 0;
+function frame(time) {
+  requestAnimationFrame(frame);
+  if (!data || !playing) return;
+  // El tiempo sale del reloj: si la pestaña ha estado oculta, no se queda atrás
+  now = Math.min(now + (time - last) / 1000 * speed, data.end);
+  last = time;
+  seen = Math.max(seen, now);
+  if (now >= data.end) setPlaying(false);
+  if (time - panelsAt > 200) {
+    panelsAt = time;
+    drawPanels();
+  }
+  drawCars();
+  if (time - savedAt > 2000) {
+    savedAt = time;
+    remember();
+  }
+}
+const remember = () => { if (key !== null) save(`at-${key}`, { now, seen }); };
+
+function setPlaying(value) {
+  playing = value && now < data.end;
+  last = performance.now();
+  $("play").textContent = playing ? "⏸ Pausa" : "▶ Reproducir";
+  remember();
+}
+
+function goTo(time) {
+  now = Math.min(Math.max(time, 0), data.end);
+  seen = Math.max(seen, now);
+  last = performance.now();
+  drawPanels();
+  drawCars();
+  remember();
+}
+
+async function openRace(replay) {
+  if (data) setPlaying(false);
+  $("notice").hidden = false;
+  $("notice").textContent = "Cargando la carrera…";
+  $("app").hidden = true;
+  data = null;
+  key = null;
+  try {
+    const response = await fetch(`replays/${replay.key}.json?v=${replay.version}`);
+    if (!response.ok) throw new Error(response.status);
+    prepare(await response.json());
+  } catch (error) {
+    data = null;
+    console.error(error);
+    $("notice").textContent = "No se ha podido cargar la carrera. Recarga la página para volver a intentarlo.";
+    return;
+  }
+  key = replay.key;
+  selected = null;
+  const saved = load(`at-${key}`, { now: 0, seen: 0 });
+  now = saved.now;
+  seen = saved.seen;
+  $("lap-input").max = data.laps;
+  $("app").classList.toggle("no-overtake", drivers.every(driver => !driver.overtake));
+  $("notice").hidden = true;
+  $("app").hidden = false;
+  front = null;
+  build();
+  resize();
+  history.replaceState(null, "", `?carrera=${key}`);
+}
+
+$("play").addEventListener("click", () => setPlaying(!playing));
+document.querySelectorAll("[data-skip]").forEach(button => button.addEventListener("click", () => goTo(now + Number(button.dataset.skip))));
+$("seen").addEventListener("input", () => goTo(Number($("seen").value)));
+$("lap-form").addEventListener("submit", event => {
+  event.preventDefault();
+  const start = data.lapStarts[$("lap-input").valueAsNumber - 1];
+  if (start !== undefined) goTo(start);
+  $("lap-input").blur();
+});
+$("speed").addEventListener("change", () => {
+  speed = Number($("speed").value);
+  $("speed").blur();
+});
+$("skip-red").addEventListener("click", () => {
+  const phase = data.phases.findLast(p => p.kind === "RED" && p.from <= now && now < phaseEnd(p));
+  if (phase) goTo(phaseEnd(phase));
+});
+const toggleFullscreen = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+$("fullscreen").addEventListener("click", toggleFullscreen);
+document.addEventListener("keydown", event => {
+  if (!data || event.ctrlKey || event.metaKey || event.altKey || event.target.matches("input, select")) return;
+  const skip = { ArrowLeft: -5, ArrowRight: 5, ",": -0.5, ".": 0.5 }[event.key];
+  if (event.key === " ") setPlaying(!playing);
+  else if (skip) goTo(now + skip);
+  else if (event.key.toLowerCase() === "f") toggleFullscreen();
+  else return;
+  event.preventDefault();
+});
+document.addEventListener("keyup", event => {
+  // Espacio ya se ha usado para reproducir: que no pulse además el botón con el foco
+  if (event.key === " " && !event.target.matches("input, select")) event.preventDefault();
+});
+function resize() {
+  if (!data) return;
+  const map = $("map");
+  const scale = Math.min(map.clientWidth / data.box[2], map.clientHeight / data.box[3]);
+  zoom = Math.min(Math.max(0.8 / scale, 1), 2);
+  map.style.setProperty("--k", zoom);
+  for (const { car } of drivers) car.lastChild.setAttribute("y", 5 * zoom);
+  drawPanels();
+  drawCars();
+}
+window.addEventListener("resize", resize);
+window.addEventListener("pagehide", remember);
+
+$("gaps").addEventListener("pointermove", event => {
+  hover = event.clientX - $("gaps").getBoundingClientRect().left;
+  if (data) drawGaps();
+});
+$("gaps").addEventListener("pointerleave", () => {
+  hover = null;
+  if (data) drawGaps();
+});
+$("gaps-laps").append(...LAP_RANGES.map(laps => {
+  const button = html("button", { type: "button", textContent: laps || "Todas", title: laps ? `Últimas ${laps} vueltas` : "Desde la salida o la última reanudación" });
+  button.setAttribute("aria-pressed", laps === range);
+  button.addEventListener("click", () => {
+    range = laps;
+    save("range", range);
+    [...$("gaps-laps").children].forEach((other, i) => other.setAttribute("aria-pressed", LAP_RANGES[i] === range));
+    drawGaps();
+  });
+  return button;
+}));
+$("filters").append(...Object.entries(KINDS).map(([kind, [icon, name]]) => {
+  const button = html("button", { type: "button", textContent: `${icon} ${name}` });
+  button.setAttribute("aria-pressed", !hiddenKinds.has(kind));
+  button.addEventListener("click", () => {
+    if (!hiddenKinds.delete(kind)) hiddenKinds.add(kind);
+    button.setAttribute("aria-pressed", !hiddenKinds.has(kind));
+    save("hidden", [...hiddenKinds]);
+    drawFeeds();
+  });
+  return button;
+}));
+
+$("race").append(...replays.map(replay => html("option", { value: replay.key, textContent: replay.name })));
+$("race").addEventListener("change", () => {
+  $("race").blur();
+  openRace(replays.find(replay => String(replay.key) === $("race").value));
+});
+const wanted = new URLSearchParams(location.search).get("carrera");
+const initial = replays.find(replay => String(replay.key) === wanted) ?? replays[0];
+if (initial) {
+  $("race").value = initial.key;
+  openRace(initial);
+} else {
+  $("notice").textContent = "Todavía no hay ninguna carrera preparada para reproducir.";
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
