@@ -3,6 +3,7 @@
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
+from f1_dashboard.fastest import deleted_laps
 from f1_dashboard.stewards import describe
 from f1_dashboard.stints import pit_stops
 from f1_dashboard.weather import rain_periods
@@ -14,6 +15,7 @@ SURFACE = "#17171c"
 VISIBLE_DRIVERS = 10
 VISIBLE_TIMES = 3
 PIT_COLOUR = "#7aa7f0"
+FASTEST = "#c04cff"  # el morado de la vuelta rápida en F1
 MAX_LAP_TIME = 600  # segundos
 # Márgenes laterales comunes, para que las vueltas de ambos gráficos queden alineadas
 MARGIN = {"l": 60, "r": 90, "autoexpand": False}
@@ -514,5 +516,148 @@ def stints_figure(race: dict) -> go.Figure:
         legend={"orientation": "h", "x": 0, "y": 1, "yanchor": "bottom"},
         xaxis={**AXIS, "title": "Vuelta", "range": _lap_range(race)},
         yaxis=_driver_axis(codes),
+    )
+    return figure
+
+
+def _step_line(laps: list[int], times: list[float], notes: list[str], **trace) -> dict:
+    """Escalones con un punto en cada mejora."""
+    improved = [i == 0 or time < times[i - 1] for i, time in enumerate(times)]
+    return {
+        "x": laps,
+        "y": [_as_date(time) for time in times],
+        "customdata": notes,
+        "mode": "lines+markers",
+        "marker": {"size": [8 if new else 0 for new in improved], "opacity": 1},
+        "hovertemplate": "<b>%{customdata}</b>",
+        **trace,
+    }
+
+
+def _line_styles(race: dict) -> dict[str, dict]:
+    """Color del equipo. La página lo cambia si se eligen pilotos con colores parecidos."""
+    return {driver["code"]: {"color": f"#{driver['colour']}", "width": 2} for driver in race["drivers"]}
+
+
+def records_figure(race: dict, fastest: dict) -> go.Figure:
+    """Evolución de la vuelta rápida de carrera y de la mejor vuelta personal de cada piloto.
+
+    Las líneas personales llevan el piloto en `meta`: la página muestra las elegidas.
+    """
+    figure = go.Figure()
+    last = max(driver["laps"][-1] for driver in race["drivers"])
+    records = fastest["records"]
+    laps, times, notes = [], [], []
+    for lap in range(records[0]["race_lap"], last + 1):
+        record = [r for r in records if r["race_lap"] <= lap][-1]
+        laps.append(lap)
+        times.append(record["time"])
+        notes.append(f"{format_time(record['time'])} · {record['code']}, vuelta {record['lap']}")
+    figure.add_scatter(
+        **_step_line(laps, times, notes, name="Carrera", line={"color": FASTEST, "width": 4, "shape": "hv"})
+    )
+    deleted = deleted_laps(race)
+    styles = _line_styles(race)
+    for driver in race["drivers"]:
+        code = driver["code"]
+        best, best_lap = None, None
+        laps, times, notes = [], [], []
+        for lap, time in zip(driver["laps"], driver["times"]):
+            if time is not None and (code, lap) not in deleted and (best is None or time < best):
+                best, best_lap = time, lap
+            if best is not None:
+                laps.append(lap)
+                times.append(best)
+                notes.append(f"{format_time(best)} · vuelta {best_lap}")
+        line = {**styles[code], "shape": "hv"}
+        figure.add_scatter(**_step_line(laps, times, notes, name=code, meta=code, line=line, visible=False))
+    # Las primeras vueltas, muy lentas si hay bandera roja o safety car, no deben aplastar el resto
+    fast = records[-1]["time"]
+    settled = min(r["time"] for r in records if r["race_lap"] <= max(5, last // 10, records[0]["race_lap"]))
+    margin = max(settled - fast, fast * 0.03) * 0.08
+    figure.update_layout(
+        **_base_layout(t=64, b=50),
+        hovermode="x unified",
+        showlegend=False,
+        xaxis={
+            **AXIS,
+            "title": "Vuelta",
+            "range": _lap_range(race),
+            "hoverformat": "d",
+            "unifiedhovertitle": {"text": "Vuelta %{x}"},
+        },
+        yaxis={
+            **AXIS,
+            "title": "Mejor tiempo hasta el momento",
+            "type": "date",
+            "tickformat": "%-M:%S.%1f",
+            "range": [_as_date(fast - margin), _as_date(max(settled, fast * 1.03) + margin)],
+        },
+    )
+    _add_phases(figure, race)
+    return figure
+
+
+def telemetry_figure(race: dict, fastest: dict) -> go.Figure:
+    """Lecturas del coche en la mejor vuelta de cada piloto según los metros recorridos.
+
+    Cada línea lleva el piloto en `meta`: la página muestra las elegidas.
+    """
+    channels = (
+        ("speed", "Velocidad (km/h)", "%{y} km/h", 0.36, None),
+        ("throttle", "Acelerador (%)", "%{y} %", 0.17, [-5, 105]),
+        ("brake", "Freno", "%{customdata}", 0.09, [-0.15, 1.15]),
+        ("gear", "Marcha", "%{y}.ª marcha", 0.17, [0.5, 8.5]),
+        ("rpm", "Rpm", "%{y} rpm", 0.21, None),
+    )
+    figure = go.Figure()
+    laps = [lap for lap in fastest["best"] if lap["telemetry"]]
+    styles = _line_styles(race)
+    axes = {}
+    top = 1
+    for row, (key, title, label, height, limits) in enumerate(channels, start=1):
+        suffix = "" if row == 1 else row
+        axes[f"yaxis{suffix}"] = {
+            **AXIS,
+            "title": {"text": title, "font": {"size": 12}},
+            "domain": [round(max(top - height + 0.025, 0), 4), round(top, 4)],
+            "fixedrange": True,
+            **({"range": limits} if limits else {}),
+        }
+        top -= height
+        for lap in laps:
+            telemetry = lap["telemetry"]
+            values = telemetry[key]
+            figure.add_scatter(
+                x=telemetry["distance"],
+                y=values,
+                customdata=["Pisado" if value else "Sin pisar" for value in values] if key == "brake" else None,
+                yaxis=f"y{suffix}",
+                name=lap["code"],
+                meta=lap["code"],
+                mode="lines",
+                # El freno y la marcha saltan de un valor a otro
+                line={**styles[lap["code"]], "shape": "hv" if key in ("brake", "gear") else "linear"},
+                visible=False,
+                hovertemplate=f"<b>{label}</b>",
+            )
+    axes["yaxis3"] |= {"tickvals": [0, 1], "ticktext": ["No", "Sí"]}
+    axes["yaxis4"] |= {"tickvals": [2, 4, 6, 8]}
+    axes["yaxis5"] |= {"tickformat": "d"}
+    length = max((lap["telemetry"]["distance"][-1] for lap in laps), default=1)
+    figure.update_layout(
+        **_base_layout(t=16, b=50),
+        hovermode="x unified",
+        showlegend=False,
+        xaxis={
+            **AXIS,
+            "title": "Metros desde la línea de meta",
+            "range": [0, length],
+            "anchor": "y5",
+            "tickformat": "d",
+            "hoverformat": "d",
+            "unifiedhovertitle": {"text": "%{x} m"},
+        },
+        **axes,
     )
     return figure

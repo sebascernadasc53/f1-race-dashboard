@@ -14,11 +14,14 @@ from f1_dashboard.charts import (
     pit_passes_figure,
     pit_total_figure,
     positions_figure,
+    records_figure,
     stewards_figure,
     stints_figure,
+    telemetry_figure,
     times_figure,
     weather_figure,
 )
+from f1_dashboard.fastest import fastest_laps, fastest_table
 from f1_dashboard.gaps import lap_ends, lap_gaps, starting_grid
 from f1_dashboard.pace import lap_times, race_pace
 from f1_dashboard.phases import race_phases
@@ -29,6 +32,7 @@ from f1_dashboard.weather import race_weather, rain_periods
 
 ROOT = Path(__file__).parent
 RACES = ROOT / "data" / "races"
+TELEMETRY = ROOT / "data" / "telemetry"
 SITE = ROOT / "site"
 FIRST_YEAR = 2023  # OpenF1 no tiene datos anteriores
 LAST_WITHOUT_PITS = 9094  # OpenF1 no tiene /pit de las primeras carreras de 2023
@@ -154,6 +158,34 @@ def load_race(session_key: int) -> dict | None:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def load_fastest(session_key: int, race: dict) -> dict:
+    """Lee las vueltas rápidas de data/telemetry/ o las descarga si aún no están."""
+    path = TELEMETRY / f"{session_key}.json"
+    if path.exists():
+        return json.loads(path.read_text(encoding="utf-8"))
+    print(f"Descargando la telemetría de la carrera {session_key}")
+    drivers = fetch("drivers", session_key=session_key).drop_duplicates("driver_number")
+    received = []
+
+    def fetch_car(number: int, start: pd.Timestamp, end: pd.Timestamp) -> pd.DataFrame:
+        dates = {"date>": start.isoformat(), "date<": end.isoformat()}
+        data = fetch("car_data", session_key=session_key, driver_number=number, **dates)
+        received.append(not data.empty)
+        return data
+
+    fastest = fastest_laps(
+        fetch("laps", session_key=session_key),
+        race,
+        dict(zip(drivers["driver_number"], drivers["name_acronym"])),
+        fetch_car,
+    )
+    # Si no ha llegado ninguna lectura no se guarda: puede que OpenF1 aún no las haya publicado
+    if any(received):
+        TELEMETRY.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(fastest, separators=(",", ":")), encoding="utf-8")
+    return fastest
+
+
 def main() -> None:
     races = finished_races()
     charts = SITE / "charts"
@@ -163,6 +195,7 @@ def main() -> None:
         race = load_race(session_key)
         if race is None:
             continue
+        fastest = load_fastest(session_key, race)
         pace = race_pace(race)
         figures = {
             "gaps": gaps_figure(race).to_plotly_json(),
@@ -172,6 +205,9 @@ def main() -> None:
             "weather": weather_figure(race).to_plotly_json(),
             "pace": pace_figure(race, pace).to_plotly_json(),
             "paceTable": pace,
+            "records": records_figure(race, fastest).to_plotly_json(),
+            "telemetry": telemetry_figure(race, fastest).to_plotly_json(),
+            "fastest": fastest_table(race, fastest),
             "pitTotal": pit_total_figure(race).to_plotly_json(),
             "pitPasses": pit_passes_figure(race).to_plotly_json(),
             "pits": race["pits"]

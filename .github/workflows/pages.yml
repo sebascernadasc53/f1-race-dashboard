@@ -32,7 +32,7 @@ jobs:
       - run: python build.py
       - name: Guardar las carreras nuevas
         run: |
-          git add data/races
+          git add data
           if git diff --cached --quiet; then
             echo "No hay carreras nuevas"
             exit 0
