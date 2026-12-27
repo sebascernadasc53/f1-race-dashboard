@@ -5,3 +5,6 @@ __pycache__/
 # Datos descargados de OpenF1
 data/*
 !data/.gitkeep
+
+# Página generada por build.py
+site/
