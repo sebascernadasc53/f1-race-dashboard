@@ -11,6 +11,8 @@ from f1_dashboard.api import fetch, get_races
 from f1_dashboard.charts import (
     gaps_figure,
     pace_figure,
+    pit_passes_figure,
+    pit_total_figure,
     positions_figure,
     stints_figure,
     times_figure,
@@ -19,13 +21,15 @@ from f1_dashboard.charts import (
 from f1_dashboard.gaps import lap_ends, lap_gaps, starting_grid
 from f1_dashboard.pace import lap_times, race_pace
 from f1_dashboard.phases import race_phases
-from f1_dashboard.stints import driver_stints
+from f1_dashboard.pits import pit_passes
+from f1_dashboard.stints import driver_stints, pit_stops
 from f1_dashboard.weather import race_weather, rain_periods
 
 ROOT = Path(__file__).parent
 RACES = ROOT / "data" / "races"
 SITE = ROOT / "site"
 FIRST_YEAR = 2023  # OpenF1 no tiene datos anteriores
+LAST_WITHOUT_PITS = 9094  # OpenF1 no tiene /pit de las primeras carreras de 2023
 COLUMNS = [
     "session_key",
     "year",
@@ -54,6 +58,7 @@ def process_race(
     race_control: pd.DataFrame,
     results: pd.DataFrame,
     weather: pd.DataFrame,
+    pits: pd.DataFrame,
 ) -> dict:
     """Datos por vuelta y stints de cada piloto, en orden de llegada, y fases de carrera."""
     ends = lap_ends(laps)
@@ -65,6 +70,8 @@ def process_race(
     grid = starting_grid(positions, start)
     results = results.set_index("driver_number")
     tyres = driver_stints(stints)
+    changes = {number: {stint["end"] for stint in rows[:-1]} for number, rows in tyres.items()}
+    passes, excluded = pit_passes(pits, ends, start, phases, race_control, changes)
     result = []
 
     def identity(number: int) -> dict:
@@ -88,6 +95,7 @@ def process_race(
                 "times": [None if pd.isna(time) else time for time in rows["time"]],
                 "neutral": rows.loc[rows["neutral"], "lap_number"].tolist(),
                 "stints": tyres.get(number, []),
+                "pits": passes.get(number, []),
             }
         )
     # Primero quien completó más vueltas; a igualdad, por posición final
@@ -104,6 +112,7 @@ def process_race(
         "early": early,
         "phases": marks,
         "weather": race_weather(weather, ends, start),
+        "pits": {"available": not pits.empty, "excluded": excluded},
     }
 
 
@@ -124,9 +133,12 @@ def load_race(session_key: int) -> dict | None:
             "race_control",
             "session_result",
             "weather",
+            "pit",
         )
         tables = {name: fetch(name, session_key=session_key) for name in endpoints}
         missing = [name for name, table in tables.items() if table.empty]
+        if session_key <= LAST_WITHOUT_PITS and "pit" in missing:
+            missing.remove("pit")
         if missing:
             print(f"Carrera {session_key} omitida, sin datos de: {', '.join(missing)}")
             return None
@@ -154,6 +166,22 @@ def main() -> None:
             "weather": weather_figure(race).to_plotly_json(),
             "pace": pace_figure(race, pace).to_plotly_json(),
             "paceTable": pace,
+            "pitTotal": pit_total_figure(race).to_plotly_json(),
+            "pitPasses": pit_passes_figure(race).to_plotly_json(),
+            "pits": race["pits"]
+            | {
+                "drivers": [
+                    {
+                        "code": driver["code"],
+                        "passes": driver["pits"],
+                        "missing": len(
+                            pit_stops(driver, race["phases"]).keys()
+                            - {stop["lap"] for stop in driver["pits"]}
+                        ),
+                    }
+                    for driver in race["drivers"]
+                ]
+            },
             "phases": race["phases"],
             "rain": rain_periods(race["weather"]),
             "early": [{key: driver[key] for key in ("code", "started")} for driver in race["early"]],

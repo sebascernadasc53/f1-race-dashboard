@@ -12,6 +12,7 @@ GRID = "#2c2c34"
 SURFACE = "#17171c"
 VISIBLE_DRIVERS = 10
 VISIBLE_TIMES = 3
+PIT_COLOUR = "#7aa7f0"
 MAX_LAP_TIME = 600  # segundos
 # Márgenes laterales comunes, para que las vueltas de ambos gráficos queden alineadas
 MARGIN = {"l": 60, "r": 90, "autoexpand": False}
@@ -308,6 +309,82 @@ def pace_figure(race: dict, pace: list[dict]) -> go.Figure:
             "hoverformat": "%-M:%S.%3f",
         },
         yaxis=_driver_axis(codes),
+    )
+    return figure
+
+
+def _pit_limit(values: list[float]) -> float:
+    """Final del eje: una reparación de varios minutos no debe aplastar el resto."""
+    return min(max(values), 2.5 * sorted(values)[len(values) // 2]) if values else 1
+
+
+def pit_total_figure(race: dict) -> go.Figure:
+    """Tiempo total de cada piloto en el pit lane, en orden de llegada."""
+    drivers = [driver for driver in race["drivers"] if driver["pits"]]
+    codes = [driver["code"] for driver in drivers]
+    totals = [round(sum(stop["lane"] for stop in driver["pits"]), 1) for driver in drivers]
+    counts = [len(driver["pits"]) for driver in drivers]
+    figure = go.Figure()
+    figure.add_bar(
+        orientation="h",
+        y=codes,
+        x=totals,
+        customdata=counts,
+        text=[f"<b>{total:.1f} s</b> · {count}" for total, count in zip(totals, counts)],
+        textposition="inside",
+        insidetextanchor="start",
+        textangle=0,
+        textfont={"color": SURFACE},
+        marker={"color": PIT_COLOUR},
+        hovertemplate="<b>%{y} · %{x:.1f} s</b><br>Pasos por boxes: %{customdata}<extra></extra>",
+    )
+    figure.update_layout(
+        **_base_layout(t=16, b=64),
+        bargap=0.25,
+        showlegend=False,
+        xaxis={**AXIS, "title": "Segundos en total", "range": [0, _pit_limit(totals) * 1.03]},
+        yaxis=_driver_axis(codes),
+    )
+    return figure
+
+
+def pit_passes_figure(race: dict) -> go.Figure:
+    """Duración de cada paso por el pit lane, numerados en orden."""
+    drivers = [driver for driver in race["drivers"] if driver["pits"]]
+    codes = [driver["code"] for driver in drivers]
+    passes = [
+        (driver["code"], number, stop)
+        for driver in drivers
+        for number, stop in enumerate(driver["pits"], start=1)
+    ]
+    lanes = [stop["lane"] for _, _, stop in passes]
+    details = [
+        f"Paso {number}, vuelta {stop['lap']}"
+        + ("" if stop["stop"] is None else f"<br>Detenido: {stop['stop']:.1f} s")
+        + ("" if stop["tyres"] else "<br>Sin cambio de neumáticos")
+        for _, number, stop in passes
+    ]
+    figure = go.Figure()
+    figure.add_scatter(
+        x=lanes,
+        y=[code for code, _, _ in passes],
+        customdata=details,
+        text=[f"<b>{number}</b>" for _, number, _ in passes],
+        mode="markers+text",
+        textfont={"color": SURFACE, "size": 11},
+        marker={"color": PIT_COLOUR, "size": 18, "opacity": 1, "line": {"color": SURFACE, "width": 2}},
+        hovertemplate="<b>%{y} · %{x:.1f} s</b><br>%{customdata}<extra></extra>",
+    )
+    margin = (_pit_limit(lanes) - min(lanes, default=0)) * 0.05 + 0.5
+    figure.update_layout(
+        **_base_layout(t=16, b=64),
+        showlegend=False,
+        xaxis={
+            **AXIS,
+            "title": "Segundos en cada paso",
+            "range": [min(lanes, default=0) - margin, _pit_limit(lanes) + margin],
+        },
+        yaxis=_driver_axis(codes) | {"showgrid": True},
     )
     return figure
 

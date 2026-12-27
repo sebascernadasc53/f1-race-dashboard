@@ -15,6 +15,7 @@
   #times { height: 560px; }
   #positions { height: 680px; }
   #weather { height: 560px; }
+  #pit-total, #pit-passes { height: 640px; }
   h2 { margin-top: 40px; }
   .note { color: #a0a0a8; }
   .table { overflow-x: auto; }
@@ -47,12 +48,30 @@
   <div class="table"><table id="stints-table"></table></div>
 </details>
 <h2>Posiciones vuelta a vuelta</h2>
-<p class="note">La vuelta 0 es la parrilla de salida. El punto (●) marca la vuelta en la que el piloto entra en boxes y el aspa (✕), un abandono. Los cambios de neumáticos con bandera roja no cuentan como paradas. Haz doble clic en un piloto de la leyenda para verlo solo. Son posiciones en pista: no incluyen sanciones posteriores a la carrera.</p>
+<p class="note">La vuelta 0 es la parrilla de salida. El punto (●) marca la vuelta en la que el piloto entra en boxes y el aspa (✕), un abandono. Los cambios de neumáticos con bandera roja y los pasos por boxes sin cambiarlos no cuentan como paradas. Haz doble clic en un piloto de la leyenda para verlo solo. Son posiciones en pista: no incluyen sanciones posteriores a la carrera.</p>
 <div id="positions"></div>
 <details>
   <summary>Ver las posiciones en una tabla</summary>
   <div class="table"><table id="positions-table"></table></div>
 </details>
+<h2>Tiempo en boxes</h2>
+<p class="note">Tiempo desde que se entra en el pit lane hasta que se sale, no solo el que el coche está parado. No cuentan los pasos con bandera roja ni los que se hacen detrás del safety car cuando lleva a todos por el pit lane. El tiempo detenido incluye las sanciones cumplidas en la parada, y OpenF1 solo lo da desde finales de 2024.</p>
+<p id="pit-summary"></p>
+<div id="pit-section">
+  <h3>Total de la carrera</h3>
+  <p class="note">Segundos en total y número de pasos, en orden de llegada.</p>
+  <div id="pit-total"></div>
+  <div class="table"><table id="pit-table"></table></div>
+  <p class="note">«≥» indica que falta algún dato y el valor real es mayor.</p>
+  <h3>Cada paso por boxes</h3>
+  <p class="note">El número indica si es el primer paso del piloto, el segundo, etc.</p>
+  <div id="pit-passes"></div>
+  <details open>
+    <summary>Pit lane y tiempo detenido de cada paso</summary>
+    <div class="table"><table id="pit-passes-table"></table></div>
+    <p class="note">«–» indica que OpenF1 no da el tiempo detenido de ese paso.</p>
+  </details>
+</div>
 <h2>Tiempos por vuelta</h2>
 <p class="note">Al inicio se ven los tres primeros; activa los demás en la leyenda. Los picos son paradas en boxes o fases neutralizadas.</p>
 <div id="times"></div>
@@ -88,6 +107,12 @@ const early = document.getElementById("early");
 const weather = document.getElementById("weather");
 const weatherSummary = document.getElementById("weather-summary");
 const weatherTable = document.getElementById("weather-table");
+const pitTotal = document.getElementById("pit-total");
+const pitPasses = document.getElementById("pit-passes");
+const pitSection = document.getElementById("pit-section");
+const pitSummary = document.getElementById("pit-summary");
+const pitTable = document.getElementById("pit-table");
+const pitPassesTable = document.getElementById("pit-passes-table");
 const positions = document.getElementById("positions");
 const positionsTable = document.getElementById("positions-table");
 const timesTable = document.getElementById("times-table");
@@ -136,6 +161,41 @@ function syncLaps(from, others) {
       }
     }
   });
+}
+
+function showPits(pits, limit) {
+  const drivers = pits.drivers.filter(d => d.passes.length);
+  pitSection.hidden = !drivers.length;
+  if (!pits.available) {
+    pitSummary.textContent = "OpenF1 no tiene los tiempos en boxes de esta carrera.";
+    return;
+  }
+  const { red, sc } = pits.excluded;
+  const out = pits.drivers.flatMap(d => d.passes.filter(p => p.lane > limit).map(p => `${d.code}, vuelta ${p.lap} (${p.lane.toFixed(1)} s)`));
+  const partial = pits.drivers.filter(d => d.missing).map(d => d.code);
+  pitSummary.textContent = [
+    partial.length ? `Tiempos incompletos, porque a OpenF1 le falta algún paso: ${partial.join(", ")}` : "",
+    red || sc ? `Pasos descartados: ${[red && `${red} por bandera roja`, sc && `${sc} detrás del safety car`].filter(Boolean).join(" y ")}` : "",
+    out.length ? `Fuera de escala en el gráfico de cada paso: ${out.join("; ")}` : "",
+  ].filter(Boolean).join(" · ");
+  const sum = values => values.reduce((a, b) => a + b, 0).toFixed(1);
+  pitTable.replaceChildren(
+    row("th", ["Piloto", "Pasos", "Pit lane (s)", "Detenido (s)"]),
+    ...drivers.map(d => {
+      const stops = d.passes.map(p => p.stop).filter(s => s !== null);
+      const partialStop = d.missing || stops.length < d.passes.length;
+      return row("td", [
+        d.code,
+        d.passes.length,
+        `${d.missing ? "≥ " : ""}${sum(d.passes.map(p => p.lane))}`,
+        stops.length ? `${partialStop ? "≥ " : ""}${sum(stops)}` : "–",
+      ]);
+    }));
+  pitPassesTable.replaceChildren(
+    row("th", ["Piloto", "Paso", "Vuelta", "Pit lane (s)", "Detenido (s)", "Cambio de neumáticos"]),
+    ...drivers.flatMap(d => d.passes.map((p, i) => row("td", [
+      d.code, i + 1, p.lap, p.lane.toFixed(1), p.stop?.toFixed(1) ?? "–", p.tyres ? "Sí" : "No",
+    ]))));
 }
 
 // "3" o "3–5" para un tramo en vueltas del líder
@@ -237,17 +297,23 @@ async function showRace() {
   if (Number(race.value) !== r.session_key) return;
   if (!figures) {
     info.textContent += " · No se han podido cargar los datos. Recarga la página para reintentarlo.";
-    [chart, stints, positions, times, weather, pace].forEach(Plotly.purge);
-    [table, stintsTable, positionsTable, timesTable, weatherTable, weatherSummary, paceTable, phases, early].forEach(t => t.replaceChildren());
+    [chart, stints, positions, pitTotal, pitPasses, times, weather, pace].forEach(Plotly.purge);
+    [table, stintsTable, positionsTable, timesTable, pitTable, pitPassesTable, pitSummary, weatherTable, weatherSummary, paceTable, phases, early].forEach(t => t.replaceChildren());
     return;
   }
   const config = { responsive: true, displaylogo: false };
+  // Un gráfico oculto no tiene ancho: la sección se muestra antes de dibujar
+  showPits(figures.pits, figures.pitPasses.layout.xaxis.range[1]);
   await Promise.all([
     Plotly.react(chart, figures.gaps.data, figures.gaps.layout, config),
     Plotly.react(stints, figures.stints.data, figures.stints.layout, config),
     Plotly.react(positions, figures.positions.data, figures.positions.layout, config),
     Plotly.react(times, figures.times.data, figures.times.layout, config),
     Plotly.react(weather, figures.weather.data, figures.weather.layout, config),
+    ...(pitSection.hidden ? [] : [
+      Plotly.react(pitTotal, figures.pitTotal.data, figures.pitTotal.layout, config),
+      Plotly.react(pitPasses, figures.pitPasses.data, figures.pitPasses.layout, config),
+    ]),
     Plotly.react(pace, figures.pace.data, figures.pace.layout, config),
   ]);
   const byLap = [chart, stints, positions, times, weather];
