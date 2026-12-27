@@ -35,6 +35,7 @@ Cada push a `main` genera la página y la publica en GitHub Pages. Además, cada
 - `f1_dashboard/phases.py`: fases con SC, VSC y bandera roja
 - `f1_dashboard/pace.py`: tiempos por vuelta y ritmo
 - `f1_dashboard/pits.py`: tiempo en boxes
+- `f1_dashboard/stewards.py`: sanciones y límites de pista
 - `f1_dashboard/weather.py`: meteorología
 - `f1_dashboard/charts.py`: gráficos
 - `data/races/`: datos ya calculados de cada carrera

@@ -3,6 +3,7 @@
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
+from f1_dashboard.stewards import describe
 from f1_dashboard.stints import pit_stops
 from f1_dashboard.weather import rain_periods
 
@@ -309,6 +310,53 @@ def pace_figure(race: dict, pace: list[dict]) -> go.Figure:
             "hoverformat": "%-M:%S.%3f",
         },
         yaxis=_driver_axis(codes),
+    )
+    return figure
+
+
+def _place(turn: str) -> str:
+    return "entrada a boxes" if turn == "boxes" else f"curva {turn}"
+
+
+def stewards_figure(race: dict) -> go.Figure:
+    """Vueltas anuladas, advertencias y sanciones de cada piloto a lo largo de la carrera."""
+    decisions = describe(race["stewards"])
+    involved = {item["code"] for items in decisions.values() for item in items}
+    order = [driver["code"] for driver in race["drivers"] + race["early"]]
+    codes = [code for code in order if code in involved]
+    figure = go.Figure()
+    for key, name, symbol, size, colour in (
+        ("limits", "Vuelta anulada por límites de pista", "circle", 9, "#4fb3d9"),
+        ("warnings", "Bandera blanca y negra", "diamond", 12, "#e8e8ea"),
+        ("penalties", "Sanción", "triangle-up", 14, "#ef5a5f"),
+    ):
+        items = [item for item in decisions[key] if item["code"] in codes]
+        figure.add_scatter(
+            x=[item["lap"] for item in items],
+            y=[item["code"] for item in items],
+            customdata=[
+                f"Vuelta anulada: {_place(item['turn'])}" if key == "limits" else f"{item['label']}: {item['reason']}"
+                for item in items
+            ],
+            name=name,
+            mode="markers",
+            marker={
+                "symbol": symbol,
+                "size": size,
+                "color": colour,
+                "opacity": 1,
+                "line": {"color": SURFACE, "width": 1},
+            },
+            cliponaxis=False,
+            hovertemplate="<b>%{y} · vuelta %{x}</b><br>%{customdata}<extra></extra>",
+        )
+    figure.update_layout(
+        **_base_layout(t=60, b=50),
+        # Una fila por piloto implicado: la altura depende de cuántos haya
+        height=130 + 26 * max(len(codes), 3),
+        legend={"orientation": "h", "x": 0, "y": 1, "yanchor": "bottom"},
+        xaxis={**AXIS, "title": "Vuelta", "range": _lap_range(race)},
+        yaxis=_driver_axis(codes) | {"showgrid": True},
     )
     return figure
 

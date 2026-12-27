@@ -16,37 +16,54 @@
   #positions { height: 680px; }
   #weather { height: 560px; }
   #pit-total, #pit-passes { height: 640px; }
-  h2 { margin-top: 40px; }
+  h2 { margin-top: 0; }
+  section { padding-top: 32px; scroll-margin-top: 170px; }
+  [hidden] { display: none !important; }
+  .bar { position: sticky; top: 0; z-index: 1001; background: #17171c; padding: 12px 0; border-bottom: 1px solid #2c2c34; }
+  .views { display: flex; gap: 8px; margin-top: 12px; overflow-x: auto; }
+  .views button { flex: none; font: inherit; font-size: 14px; color: #e8e8ea; background: #24242b; border: 1px solid #3a3a44; border-radius: 999px; padding: 6px 14px; cursor: pointer; }
+  .views button[aria-pressed="true"] { background: #7aa7f0; border-color: #7aa7f0; color: #17171c; font-weight: 600; }
+  .views button:focus-visible { outline: 2px solid #e8e8ea; outline-offset: -4px; }
   .note { color: #a0a0a8; }
   .table { overflow-x: auto; }
   table { border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
   th, td { padding: 4px 8px; text-align: right; border-bottom: 1px solid #2c2c34; }
+  .text th, .text td { text-align: left; }
 </style>
 <script src="plotly.min.js"></script>
 </head>
 <body>
 <h1>F1 Race Dashboard</h1>
-<div class="controls">
-  <label>Temporada <select id="year"></select></label>
-  <label>Carrera <select id="race"></select></label>
+<div class="bar">
+  <div class="controls">
+    <label>Temporada <select id="year"></select></label>
+    <label>Carrera <select id="race"></select></label>
+  </div>
+  <div class="views" id="views" role="group" aria-label="Información que se muestra"></div>
 </div>
 <p id="info"></p>
-<h2>Diferencia con el líder, vuelta a vuelta</h2>
-<p class="note">Pulsa un piloto en la leyenda para mostrarlo u ocultarlo; doble clic para verlo solo. Los compañeros de equipo comparten color: uno va en línea continua y otro en discontinua.</p>
 <p id="phases"></p>
 <p id="early"></p>
+<p id="empty" class="note" hidden>Elige arriba la información que quieres ver.</p>
+<section data-view="gaps">
+<h2>Diferencia con el líder, vuelta a vuelta</h2>
+<p class="note">Pulsa un piloto en la leyenda para mostrarlo u ocultarlo; doble clic para verlo solo. Los compañeros de equipo comparten color: uno va en línea continua y otro en discontinua. Al ampliar unas vueltas, se amplían también en los demás gráficos por vueltas.</p>
 <div id="chart"></div>
 <details>
   <summary>Ver los datos en una tabla (segundos)</summary>
   <div class="table"><table id="table"></table></div>
 </details>
+</section>
+<section data-view="stints">
 <h2>Stints de neumáticos</h2>
-<p class="note">Barra lisa: neumático nuevo. Barra rayada: usado, con vueltas previas al montarlo. Pilotos en orden de llegada. Las vueltas están alineadas con el gráfico de arriba: al ampliar uno, se amplían los demás.</p>
+<p class="note">Barra lisa: neumático nuevo. Barra rayada: usado, con vueltas previas al montarlo. Pilotos en orden de llegada.</p>
 <div id="stints"></div>
 <details>
   <summary>Ver los stints en una tabla</summary>
   <div class="table"><table id="stints-table"></table></div>
 </details>
+</section>
+<section data-view="positions">
 <h2>Posiciones vuelta a vuelta</h2>
 <p class="note">La vuelta 0 es la parrilla de salida. El punto (●) marca la vuelta en la que el piloto entra en boxes y el aspa (✕), un abandono. Los cambios de neumáticos con bandera roja y los pasos por boxes sin cambiarlos no cuentan como paradas. Haz doble clic en un piloto de la leyenda para verlo solo. Son posiciones en pista: no incluyen sanciones posteriores a la carrera.</p>
 <div id="positions"></div>
@@ -54,6 +71,8 @@
   <summary>Ver las posiciones en una tabla</summary>
   <div class="table"><table id="positions-table"></table></div>
 </details>
+</section>
+<section data-view="pits">
 <h2>Tiempo en boxes</h2>
 <p class="note">Tiempo desde que se entra en el pit lane hasta que se sale, no solo el que el coche está parado. No cuentan los pasos con bandera roja ni los que se hacen detrás del safety car cuando lleva a todos por el pit lane. El tiempo detenido incluye las sanciones cumplidas en la parada, y OpenF1 solo lo da desde finales de 2024.</p>
 <p id="pit-summary"></p>
@@ -72,6 +91,8 @@
     <p class="note">«–» indica que OpenF1 no da el tiempo detenido de ese paso.</p>
   </details>
 </div>
+</section>
+<section data-view="times">
 <h2>Tiempos por vuelta</h2>
 <p class="note">Al inicio se ven los tres primeros; activa los demás en la leyenda. Los picos son paradas en boxes o fases neutralizadas.</p>
 <div id="times"></div>
@@ -79,6 +100,30 @@
   <summary>Ver los tiempos en una tabla</summary>
   <div class="table"><table id="times-table"></table></div>
 </details>
+</section>
+<section data-view="pace">
+<h2>Ritmo de carrera</h2>
+<p class="note">Tiempos de vuelta de cada piloto, ordenados por su mediana (la raya dentro de la caja): cuanto más a la izquierda, más rápido. La caja reúne la mitad central de las vueltas; si es estrecha, el ritmo fue constante. Las líneas abarcan el 90 % central. No cuentan la primera vuelta, las de boxes, las de SC, VSC o bandera roja, ni las muy lentas. Solo salen pilotos con al menos 5 vueltas válidas.</p>
+<div id="pace"></div>
+<div class="table"><table id="pace-table"></table></div>
+<p class="note">La diferencia compara la mediana de cada piloto con la del más rápido. La regularidad es el ancho de la caja: menos es más constante. Los tiempos por compuesto son medianas y dependen del momento de la carrera en que se usó.</p>
+</section>
+<section data-view="stewards">
+<h2>Sanciones y límites de pista</h2>
+<p class="note">Decisiones anunciadas por dirección de carrera durante la prueba. Las que se toman después, como algunas descalificaciones, pueden no aparecer. Pasa el ratón por cada marca para ver el detalle.</p>
+<p id="stewards-summary"></p>
+<div id="stewards"></div>
+<div id="penalties-section">
+  <h3>Sanciones y advertencias</h3>
+  <div class="table"><table id="penalties-table" class="text"></table></div>
+  <p class="note">«Cumplida» es la vuelta en la que se avisó de que el piloto la había cumplido. Si pone «–», no consta: lo habitual es que el tiempo se sume al final de la carrera.</p>
+</div>
+<div id="limits-section">
+  <h3>Vueltas anuladas por límites de pista</h3>
+  <div class="table"><table id="limits-table" class="text"></table></div>
+</div>
+</section>
+<section data-view="weather">
 <h2>Meteorología</h2>
 <p class="note">Una lectura por minuto. Las franjas azules son los momentos en los que la estación del circuito registró lluvia; puede llover en otra parte de la pista sin que lo detecte.</p>
 <p id="weather-summary"></p>
@@ -87,11 +132,7 @@
   <summary>Ver la meteorología en una tabla</summary>
   <div class="table"><table id="weather-table"></table></div>
 </details>
-<h2>Ritmo de carrera</h2>
-<p class="note">Tiempos de vuelta de cada piloto, ordenados por su mediana (la raya dentro de la caja): cuanto más a la izquierda, más rápido. La caja reúne la mitad central de las vueltas; si es estrecha, el ritmo fue constante. Las líneas abarcan el 90 % central. No cuentan la primera vuelta, las de boxes, las de SC, VSC o bandera roja, ni las muy lentas. Solo salen pilotos con al menos 5 vueltas válidas.</p>
-<div id="pace"></div>
-<div class="table"><table id="pace-table"></table></div>
-<p class="note">La diferencia compara la mediana de cada piloto con la del más rápido. La regularidad es el ancho de la caja: menos es más constante. Los tiempos por compuesto son medianas y dependen del momento de la carrera en que se usó.</p>
+</section>
 <script>
 const races = __RACES__;
 const year = document.getElementById("year");
@@ -107,6 +148,14 @@ const early = document.getElementById("early");
 const weather = document.getElementById("weather");
 const weatherSummary = document.getElementById("weather-summary");
 const weatherTable = document.getElementById("weather-table");
+const viewsMenu = document.getElementById("views");
+const empty = document.getElementById("empty");
+const stewards = document.getElementById("stewards");
+const stewardsSummary = document.getElementById("stewards-summary");
+const penaltiesSection = document.getElementById("penalties-section");
+const penaltiesTable = document.getElementById("penalties-table");
+const limitsSection = document.getElementById("limits-section");
+const limitsTable = document.getElementById("limits-table");
 const pitTotal = document.getElementById("pit-total");
 const pitPasses = document.getElementById("pit-passes");
 const pitSection = document.getElementById("pit-section");
@@ -150,17 +199,132 @@ function showStintsTable(figure) {
     ...rows.map(values => row("td", values)));
 }
 
-// Copia en los demás gráficos las vueltas que se amplían en uno
-function syncLaps(from, others) {
-  from.removeAllListeners("plotly_relayout");
-  from.on("plotly_relayout", () => {
-    const range = from.layout.xaxis.range;
-    for (const to of others) {
-      if (range.some((lap, i) => Math.abs(lap - to.layout.xaxis.range[i]) > 0.001)) {
-        Plotly.relayout(to, { "xaxis.range": [...range] });
+// Secciones de la página: gráficos de cada una y si su eje horizontal son las vueltas
+const views = {
+  gaps: { name: "Diferencias", charts: [[chart, "gaps"]], byLap: true },
+  stints: { name: "Neumáticos", charts: [[stints, "stints"]], byLap: true },
+  positions: { name: "Posiciones", charts: [[positions, "positions"]], byLap: true },
+  pits: { name: "Boxes", charts: [[pitTotal, "pitTotal"], [pitPasses, "pitPasses"]] },
+  times: { name: "Tiempos por vuelta", charts: [[times, "times"]], byLap: true },
+  pace: { name: "Ritmo", charts: [[pace, "pace"]] },
+  stewards: { name: "Sanciones y límites", charts: [[stewards, "stewards"]], byLap: true },
+  weather: { name: "Meteorología", charts: [[weather, "weather"]], byLap: true },
+};
+let figures = null;
+let lapRange = null; // vueltas ampliadas, comunes a los gráficos por vueltas
+const drawn = new Set(); // gráficos dibujados con los datos de la carrera actual
+
+function section(view) {
+  return document.querySelector(`section[data-view="${view}"]`);
+}
+
+function loadSelection() {
+  try {
+    const saved = JSON.parse(localStorage.getItem("views"));
+    if (Array.isArray(saved)) return new Set(saved.filter(view => view in views));
+  } catch { /* sin almacenamiento o con datos no válidos: selección inicial */ }
+  return new Set(["gaps", "stints"]);
+}
+
+const selected = loadSelection();
+
+function sameRange(a, b) {
+  return a.every((lap, i) => Math.abs(lap - b[i]) < 0.001);
+}
+
+// Dibuja solo lo que está a la vista: un gráfico oculto no tiene ancho
+async function drawViews() {
+  if (!figures) return;
+  await Promise.all([...selected].flatMap(view => views[view].charts.map(async ([element, key]) => {
+    if (!element.offsetParent) return;
+    if (drawn.has(element)) {
+      if (element.clientWidth !== element._fullLayout.width) await Plotly.Plots.resize(element);
+    } else {
+      drawn.add(element);
+      await Plotly.react(element, figures[key].data, figures[key].layout, { responsive: true, displaylogo: false });
+      if (views[view].byLap) {
+        element.removeAllListeners("plotly_relayout");
+        element.on("plotly_relayout", () => syncLaps(element));
       }
     }
+    if (views[view].byLap && lapRange && !sameRange(lapRange, element.layout.xaxis.range)) {
+      await Plotly.relayout(element, { "xaxis.range": [...lapRange] });
+    }
+  })));
+}
+
+// Copia en los demás gráficos por vueltas las que se amplían en uno
+function syncLaps(from) {
+  const range = from.layout.xaxis.range;
+  if (lapRange && sameRange(range, lapRange)) return;
+  lapRange = [...range];
+  drawViews();
+}
+
+function showViews() {
+  for (const view in views) section(view).hidden = !selected.has(view);
+  for (const button of viewsMenu.children) {
+    const { view } = button.dataset;
+    button.setAttribute("aria-pressed", view ? selected.has(view) : selected.size === Object.keys(views).length);
+  }
+  empty.hidden = selected.size > 0;
+  try {
+    localStorage.setItem("views", JSON.stringify([...selected]));
+  } catch { /* sin almacenamiento: no se recuerda la selección */ }
+  return drawViews();
+}
+
+function menuButton(text, view, action) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = text;
+  if (view) button.dataset.view = view;
+  button.addEventListener("click", () => {
+    action();
+    showViews();
   });
+  return button;
+}
+
+viewsMenu.append(
+  menuButton("Todo", null, () => {
+    const all = Object.keys(views);
+    const complete = selected.size === all.length;
+    selected.clear();
+    if (!complete) all.forEach(view => selected.add(view));
+  }),
+  ...Object.entries(views).map(([view, { name }]) => menuButton(name, view, () => {
+    if (!selected.delete(view)) selected.add(view);
+  })));
+
+function showStewards({ limits, warnings, penalties }) {
+  const order = figures.stewards.layout.yaxis.categoryarray;
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  stewardsSummary.textContent = order.length ? [
+    plural(penalties.length, "sanción", "sanciones"),
+    plural(warnings.length, "bandera blanca y negra", "banderas blancas y negras"),
+    plural(limits.length, "vuelta anulada", "vueltas anuladas"),
+  ].join(" · ") : "Sin sanciones ni vueltas anuladas en los mensajes de dirección de carrera.";
+  stewards.hidden = !order.length;
+  penaltiesSection.hidden = !penalties.length && !warnings.length;
+  penaltiesTable.replaceChildren(
+    row("th", ["Vuelta", "Piloto", "Decisión", "Motivo", "Cumplida"]),
+    ...[...penalties, ...warnings].sort((a, b) => a.lap - b.lap).map(d => row("td", [
+      d.lap, d.code, d.label, d.reason, d.served ? `Vuelta ${d.served}` : "–",
+    ])));
+  limitsSection.hidden = !limits.length;
+  const byDriver = order.map(code => [code, limits.filter(l => l.code === code).sort((a, b) => a.lap - b.lap)])
+    .filter(([, laps]) => laps.length)
+    .sort((a, b) => b[1].length - a[1].length);
+  limitsTable.replaceChildren(
+    row("th", ["Piloto", "Anuladas", "Curvas", "Vueltas"]),
+    ...byDriver.map(([code, laps]) => {
+      const turns = new Map();
+      for (const { turn } of laps) turns.set(turn, (turns.get(turn) ?? 0) + 1);
+      const places = [...turns].sort((a, b) => b[1] - a[1])
+        .map(([turn, n]) => `${turn === "boxes" ? "Entrada a boxes" : `T${turn}`}${n > 1 ? ` ×${n}` : ""}`);
+      return row("td", [code, laps.length, places.join(", "), laps.map(l => l.lap).join(", ")]);
+    }));
 }
 
 function showPits(pits, limit) {
@@ -286,46 +450,36 @@ function showPaceTable(drivers) {
 async function showRace() {
   const r = races.find(r => r.session_key === Number(race.value));
   info.textContent = `${r.location}, ${r.country_name} · ${r.date_start.slice(0, 10)} · session_key: ${r.session_key}`;
-  let figures = null;
+  let loaded = null;
   try {
     const response = await fetch(`charts/${r.session_key}.json?v=${r.version}`);
-    if (response.ok) figures = await response.json();
+    if (response.ok) loaded = await response.json();
   } catch (error) {
     console.error(error);
   }
   // Si entretanto se ha elegido otra carrera, se descarta esta
   if (Number(race.value) !== r.session_key) return;
+  figures = loaded;
+  lapRange = null;
+  drawn.clear();
   if (!figures) {
     info.textContent += " · No se han podido cargar los datos. Recarga la página para reintentarlo.";
-    [chart, stints, positions, pitTotal, pitPasses, times, weather, pace].forEach(Plotly.purge);
-    [table, stintsTable, positionsTable, timesTable, pitTable, pitPassesTable, pitSummary, weatherTable, weatherSummary, paceTable, phases, early].forEach(t => t.replaceChildren());
+    Object.values(views).flatMap(v => v.charts).forEach(([element]) => Plotly.purge(element));
+    document.querySelectorAll("table").forEach(t => t.replaceChildren());
+    [pitSummary, weatherSummary, stewardsSummary, phases, early].forEach(t => t.replaceChildren());
     return;
   }
-  const config = { responsive: true, displaylogo: false };
-  // Un gráfico oculto no tiene ancho: la sección se muestra antes de dibujar
-  showPits(figures.pits, figures.pitPasses.layout.xaxis.range[1]);
-  await Promise.all([
-    Plotly.react(chart, figures.gaps.data, figures.gaps.layout, config),
-    Plotly.react(stints, figures.stints.data, figures.stints.layout, config),
-    Plotly.react(positions, figures.positions.data, figures.positions.layout, config),
-    Plotly.react(times, figures.times.data, figures.times.layout, config),
-    Plotly.react(weather, figures.weather.data, figures.weather.layout, config),
-    ...(pitSection.hidden ? [] : [
-      Plotly.react(pitTotal, figures.pitTotal.data, figures.pitTotal.layout, config),
-      Plotly.react(pitPasses, figures.pitPasses.data, figures.pitPasses.layout, config),
-    ]),
-    Plotly.react(pace, figures.pace.data, figures.pace.layout, config),
-  ]);
-  const byLap = [chart, stints, positions, times, weather];
-  byLap.forEach(c => syncLaps(c, byLap.filter(other => other !== c)));
   showPhases(figures.phases);
   showEarly(figures.early);
+  showPits(figures.pits, figures.pitPasses.layout.xaxis.range[1]);
+  showStewards(figures.decisions);
   showWeather(figures.weather, figures.rain);
   showLapTable(positionsTable, figures.positions.data, (d, i) => d.y[i]);
   showLapTable(table, figures.gaps.data, (d, i) => d.y[i]?.toFixed(1));
   showLapTable(timesTable, figures.times.data, (d, i) => d.customdata[i]);
   showPaceTable(figures.paceTable);
   showStintsTable(figures.stints);
+  await drawViews();
 }
 
 function showYear() {
@@ -339,6 +493,7 @@ const years = [...new Set(races.map(r => r.year))].sort((a, b) => b - a);
 year.replaceChildren(...years.map(y => new Option(y, y)));
 year.addEventListener("change", showYear);
 race.addEventListener("change", showRace);
+showViews();
 showYear();
 </script>
 </body>

@@ -14,6 +14,7 @@ from f1_dashboard.charts import (
     pit_passes_figure,
     pit_total_figure,
     positions_figure,
+    stewards_figure,
     stints_figure,
     times_figure,
     weather_figure,
@@ -22,6 +23,7 @@ from f1_dashboard.gaps import lap_ends, lap_gaps, starting_grid
 from f1_dashboard.pace import lap_times, race_pace
 from f1_dashboard.phases import race_phases
 from f1_dashboard.pits import pit_passes
+from f1_dashboard.stewards import describe, stewards_decisions
 from f1_dashboard.stints import driver_stints, pit_stops
 from f1_dashboard.weather import race_weather, rain_periods
 
@@ -112,6 +114,10 @@ def process_race(
         "early": early,
         "phases": marks,
         "weather": race_weather(weather, ends, start),
+        "stewards": stewards_decisions(
+            race_control,
+            {driver["code"]: dict(zip(driver["laps"], driver["times"])) for driver in result},
+        ),
         "pits": {"available": not pits.empty, "excluded": excluded},
     }
 
@@ -182,6 +188,8 @@ def main() -> None:
                     for driver in race["drivers"]
                 ]
             },
+            "stewards": stewards_figure(race).to_plotly_json(),
+            "decisions": describe(race["stewards"]),
             "phases": race["phases"],
             "rain": rain_periods(race["weather"]),
             "early": [{key: driver[key] for key in ("code", "started")} for driver in race["early"]],
