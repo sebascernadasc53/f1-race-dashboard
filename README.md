@@ -17,8 +17,10 @@ pip install -r requirements.txt
 
 ```powershell
 python build.py
-start site/index.html
+python -m http.server -d site
 ```
+
+La página se abre en http://localhost:8000. `build.py` solo descarga las carreras que falten en `data/races/`.
 
 Cada push a `main` genera la página y la publica en GitHub Pages.
 
@@ -28,6 +30,6 @@ Cada push a `main` genera la página y la publica en GitHub Pages.
 - `templates/index.html`: plantilla de la página
 - `.github/workflows/pages.yml`: publicación en GitHub Pages
 - `f1_dashboard/api.py`: cliente de la API de [OpenF1](https://openf1.org)
-- `f1_dashboard/gaps.py`: cálculo de diferencias vuelta a vuelta (pendiente)
-- `f1_dashboard/charts.py`: gráficos (pendiente)
-- `data/`: datos descargados (no se suben al repositorio)
+- `f1_dashboard/gaps.py`: cálculo de diferencias vuelta a vuelta
+- `f1_dashboard/charts.py`: gráficos
+- `data/races/`: diferencias ya calculadas de cada carrera

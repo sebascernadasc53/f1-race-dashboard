@@ -5,12 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>F1 Race Dashboard</title>
 <style>
-  :root { color-scheme: light dark; }
-  body { font-family: system-ui, sans-serif; max-width: 1100px; margin: 0 auto; padding: 24px 16px; }
+  :root { color-scheme: dark; }
+  body { background: #17171c; color: #e8e8ea; font-family: system-ui, sans-serif; max-width: 1100px; margin: 0 auto; padding: 24px 16px; }
   .controls { display: flex; flex-wrap: wrap; gap: 16px; }
   label { display: grid; gap: 4px; }
   select { font: inherit; padding: 6px; }
+  #chart { height: 620px; }
+  .note { color: #a0a0a8; }
+  .table { overflow-x: auto; }
+  table { border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 4px 8px; text-align: right; border-bottom: 1px solid #2c2c34; }
 </style>
+<script src="plotly.min.js"></script>
 </head>
 <body>
 <h1>F1 Race Dashboard</h1>
@@ -19,15 +25,55 @@
   <label>Carrera <select id="race"></select></label>
 </div>
 <p id="info"></p>
+<h2>Diferencia con el líder, vuelta a vuelta</h2>
+<p class="note">Pulsa un piloto en la leyenda para mostrarlo u ocultarlo; doble clic para verlo solo. Los compañeros de equipo comparten color: uno va en línea continua y otro en discontinua.</p>
+<div id="chart"></div>
+<details>
+  <summary>Ver los datos en una tabla (segundos)</summary>
+  <div class="table"><table id="table"></table></div>
+</details>
 <script>
 const races = __RACES__;
 const year = document.getElementById("year");
 const race = document.getElementById("race");
 const info = document.getElementById("info");
+const chart = document.getElementById("chart");
+const table = document.getElementById("table");
 
-function showRace() {
+function row(tag, values) {
+  const tr = document.createElement("tr");
+  tr.append(...values.map(value => {
+    const cell = document.createElement(tag);
+    cell.textContent = value;
+    return cell;
+  }));
+  return tr;
+}
+
+function showTable(drivers) {
+  const gaps = drivers.map(d => new Map(d.x.map((lap, i) => [lap, d.y[i]])));
+  const laps = Math.max(...drivers.map(d => d.x.at(-1)));
+  table.replaceChildren(row("th", ["Vuelta", ...drivers.map(d => d.name)]));
+  for (let lap = 1; lap <= laps; lap++) {
+    table.append(row("td", [lap, ...gaps.map(g => g.get(lap)?.toFixed(1) ?? "–")]));
+  }
+}
+
+async function showRace() {
   const r = races.find(r => r.session_key === Number(race.value));
   info.textContent = `${r.location}, ${r.country_name} · ${r.date_start.slice(0, 10)} · session_key: ${r.session_key}`;
+  const response = await fetch(`charts/${r.session_key}.json`);
+  const figure = response.ok ? await response.json() : null;
+  // Si entretanto se ha elegido otra carrera, se descarta esta
+  if (Number(race.value) !== r.session_key) return;
+  if (!figure) {
+    info.textContent += " · No se han podido cargar los datos";
+    Plotly.purge(chart);
+    table.replaceChildren();
+    return;
+  }
+  Plotly.react(chart, figure.data, figure.layout, { responsive: true, displaylogo: false });
+  showTable(figure.data);
 }
 
 function showYear() {
