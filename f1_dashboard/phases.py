@@ -6,15 +6,19 @@ import numpy as np
 import pandas as pd
 
 
+def leader_clock(ends: pd.DataFrame, start: pd.Timestamp) -> tuple[list[float], list[int]]:
+    """Hora a la que el primero completa cada vuelta, para situar otros datos en vueltas."""
+    leader = ends.groupby("lap_number")["end"].min()
+    return [start.timestamp(), *(end.timestamp() for end in leader)], [0, *leader.index]
+
+
 def race_phases(race_control: pd.DataFrame, ends: pd.DataFrame, start: pd.Timestamp) -> list[dict]:
     """Fases con sus horas (`from`, `to`) y su posición en vueltas del líder (`start`, `end`).
 
     `ends` es el resultado de lap_ends(); `start`, la hora de salida. La posición
     lleva decimales: 11.5 es la mitad de la vuelta 12.
     """
-    leader = ends.groupby("lap_number")["end"].min()
-    times = [start.timestamp(), *(end.timestamp() for end in leader)]
-    laps = [0, *leader.index]
+    times, laps = leader_clock(ends, start)
 
     phases = []
     current = None

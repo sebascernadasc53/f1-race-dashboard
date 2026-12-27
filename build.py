@@ -14,16 +14,18 @@ from f1_dashboard.charts import (
     positions_figure,
     stints_figure,
     times_figure,
+    weather_figure,
 )
 from f1_dashboard.gaps import lap_ends, lap_gaps, starting_grid
 from f1_dashboard.pace import lap_times, race_pace
 from f1_dashboard.phases import race_phases
 from f1_dashboard.stints import driver_stints
+from f1_dashboard.weather import race_weather, rain_periods
 
 ROOT = Path(__file__).parent
 RACES = ROOT / "data" / "races"
 SITE = ROOT / "site"
-YEARS = [2023, 2024, 2025, 2026]
+FIRST_YEAR = 2023  # OpenF1 no tiene datos anteriores
 COLUMNS = [
     "session_key",
     "year",
@@ -36,8 +38,10 @@ COLUMNS = [
 
 def finished_races() -> pd.DataFrame:
     """Carreras ya disputadas, sin las canceladas."""
-    races = pd.concat([get_races(year) for year in YEARS], ignore_index=True)
-    ended = pd.to_datetime(races["date_end"], format="ISO8601", utc=True) < pd.Timestamp.now("UTC")
+    now = pd.Timestamp.now("UTC")
+    years = range(FIRST_YEAR, now.year + 1)
+    races = pd.concat([get_races(year) for year in years], ignore_index=True)
+    ended = pd.to_datetime(races["date_end"], format="ISO8601", utc=True) < now
     return races.loc[ended & ~races["is_cancelled"], COLUMNS]
 
 
@@ -49,6 +53,7 @@ def process_race(
     stints: pd.DataFrame,
     race_control: pd.DataFrame,
     results: pd.DataFrame,
+    weather: pd.DataFrame,
 ) -> dict:
     """Datos por vuelta y stints de cada piloto, en orden de llegada, y fases de carrera."""
     ends = lap_ends(laps)
@@ -94,11 +99,19 @@ def process_race(
         {**identity(number), "started": not without_laps.loc[number, "dns"]}
         for number in without_laps.index
     ]
-    return {"drivers": result, "early": early, "phases": marks}
+    return {
+        "drivers": result,
+        "early": early,
+        "phases": marks,
+        "weather": race_weather(weather, ends, start),
+    }
 
 
-def load_race(session_key: int) -> dict:
-    """Lee una carrera de data/races/ o la descarga si aún no está."""
+def load_race(session_key: int) -> dict | None:
+    """Lee una carrera de data/races/ o la descarga si aún no está.
+
+    Devuelve None si OpenF1 todavía no tiene todos sus datos.
+    """
     path = RACES / f"{session_key}.json"
     if not path.exists():
         print(f"Descargando la carrera {session_key}")
@@ -110,8 +123,14 @@ def load_race(session_key: int) -> dict:
             "stints",
             "race_control",
             "session_result",
+            "weather",
         )
-        race = process_race(*(fetch(name, session_key=session_key) for name in endpoints))
+        tables = {name: fetch(name, session_key=session_key) for name in endpoints}
+        missing = [name for name, table in tables.items() if table.empty]
+        if missing:
+            print(f"Carrera {session_key} omitida, sin datos de: {', '.join(missing)}")
+            return None
+        race = process_race(*tables.values())
         RACES.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(race, ensure_ascii=False), encoding="utf-8")
     return json.loads(path.read_text(encoding="utf-8"))
@@ -121,25 +140,29 @@ def main() -> None:
     races = finished_races()
     charts = SITE / "charts"
     charts.mkdir(parents=True, exist_ok=True)
-    versions = []
+    versions = {}
     for session_key in races["session_key"]:
         race = load_race(session_key)
+        if race is None:
+            continue
         pace = race_pace(race)
         figures = {
             "gaps": gaps_figure(race).to_plotly_json(),
             "stints": stints_figure(race).to_plotly_json(),
             "positions": positions_figure(race).to_plotly_json(),
             "times": times_figure(race).to_plotly_json(),
+            "weather": weather_figure(race).to_plotly_json(),
             "pace": pace_figure(race, pace).to_plotly_json(),
             "paceTable": pace,
             "phases": race["phases"],
+            "rain": rain_periods(race["weather"]),
             "early": [{key: driver[key] for key in ("code", "started")} for driver in race["early"]],
         }
         content = json.dumps(figures)
         (charts / f"{session_key}.json").write_text(content, encoding="utf-8")
-        versions.append(hashlib.sha256(content.encode()).hexdigest()[:8])
+        versions[session_key] = hashlib.sha256(content.encode()).hexdigest()[:8]
     # Va en la URL de cada carrera, para que el navegador no use una copia antigua
-    races = races.assign(version=versions)
+    races = races.assign(version=races["session_key"].map(versions)).dropna(subset="version")
 
     # Se escapa "<" para que los datos no puedan cerrar la etiqueta <script>
     data = races.to_json(orient="records").replace("<", "\\u003c")

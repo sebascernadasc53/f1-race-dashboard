@@ -1,8 +1,10 @@
 """Gráficos de Plotly del dashboard."""
 
 import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 
 from f1_dashboard.stints import pit_stops
+from f1_dashboard.weather import rain_periods
 
 INK = "#e8e8ea"
 MUTED = "#a0a0a8"
@@ -221,6 +223,57 @@ def times_figure(race: dict) -> go.Figure:
         tickformat="%-M:%S.%1f",
         range=[_as_date(fastest - 0.5), _as_date(typical * 1.1)],
     )
+    return figure
+
+
+def weather_figure(race: dict) -> go.Figure:
+    """Temperaturas, humedad y viento por vuelta, con franjas donde llovió."""
+    weather = race["weather"]
+    figure = make_subplots(
+        rows=3, cols=1, shared_xaxes=True, vertical_spacing=0.06, row_heights=[0.5, 0.25, 0.25]
+    )
+    for column, name, colour, unit, row in (
+        ("track", "Pista", "#f08a3c", "°C", 1),
+        ("air", "Aire", "#4fb3d9", "°C", 1),
+        ("humidity", "Humedad", "#8f9bff", "%", 2),
+        ("wind", "Viento", "#9fc27a", "km/h", 3),
+    ):
+        figure.add_scatter(
+            x=weather["laps"],
+            y=weather[column],
+            name=name,
+            mode="lines",
+            line={"color": colour, "width": 2},
+            showlegend=row == 1,
+            hovertemplate=f"<b>%{{y}} {unit}</b>",
+            row=row,
+            col=1,
+        )
+    for start, end in rain_periods(weather):
+        figure.add_shape(
+            type="rect",
+            x0=start,
+            x1=end,
+            y0=0,
+            y1=1,
+            yref="paper",
+            fillcolor="#3f86e0",
+            opacity=0.28,
+            line_width=0,
+            layer="below",
+        )
+    figure.update_layout(
+        **_base_layout(t=40, b=50),
+        hovermode="x unified",
+        legend={"orientation": "h", "x": 0, "y": 1, "yanchor": "bottom"},
+    )
+    figure.update_xaxes(
+        **AXIS, range=_lap_range(race), hoverformat=".0f", unifiedhovertitle={"text": "Vuelta %{x}"}
+    )
+    figure.update_xaxes(title="Vuelta", row=3, col=1)
+    for row, title in enumerate(("Temperatura (°C)", "Humedad (%)", "Viento (km/h)"), start=1):
+        figure.update_yaxes(**AXIS, title={"text": title, "font": {"size": 12}}, row=row, col=1)
+    figure.update_yaxes(rangemode="tozero", row=3, col=1)
     return figure
 
 

@@ -3,10 +3,13 @@ name: Publicar en GitHub Pages
 on:
   push:
     branches: [main]
+  schedule:
+    # Lunes a las 08:17 UTC, con la carrera del domingo ya terminada
+    - cron: "17 8 * * 1"
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write # para guardar las carreras nuevas
   pages: write
   id-token: write
 
@@ -27,6 +30,17 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - run: python build.py
+      - name: Guardar las carreras nuevas
+        run: |
+          git add data/races
+          if git diff --cached --quiet; then
+            echo "No hay carreras nuevas"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Añade los datos de las carreras nuevas"
+          git push
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

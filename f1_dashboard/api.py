@@ -13,7 +13,7 @@ _last_request = float("-inf")
 
 
 def fetch(endpoint: str, **params) -> pd.DataFrame:
-    """Descarga un endpoint de OpenF1 y lo devuelve como DataFrame."""
+    """Descarga un endpoint de OpenF1 y lo devuelve como DataFrame, vacío si no hay datos."""
     global _last_request
     for attempt in range(1, ATTEMPTS + 1):
         time.sleep(max(0, _last_request + MIN_INTERVAL - time.monotonic()))
@@ -24,6 +24,8 @@ def fetch(endpoint: str, **params) -> pd.DataFrame:
             time.sleep(10 * attempt)
             continue
         break
+    if response.status_code == 404:
+        return pd.DataFrame()
     response.raise_for_status()
     return pd.DataFrame(response.json())
 

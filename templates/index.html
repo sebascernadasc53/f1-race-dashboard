@@ -14,6 +14,7 @@
   #stints, #pace { height: 640px; }
   #times { height: 560px; }
   #positions { height: 680px; }
+  #weather { height: 560px; }
   h2 { margin-top: 40px; }
   .note { color: #a0a0a8; }
   .table { overflow-x: auto; }
@@ -59,6 +60,14 @@
   <summary>Ver los tiempos en una tabla</summary>
   <div class="table"><table id="times-table"></table></div>
 </details>
+<h2>Meteorología</h2>
+<p class="note">Una lectura por minuto. Las franjas azules son los momentos en los que la estación del circuito registró lluvia; puede llover en otra parte de la pista sin que lo detecte.</p>
+<p id="weather-summary"></p>
+<div id="weather"></div>
+<details>
+  <summary>Ver la meteorología en una tabla</summary>
+  <div class="table"><table id="weather-table"></table></div>
+</details>
 <h2>Ritmo de carrera</h2>
 <p class="note">Tiempos de vuelta de cada piloto, ordenados por su mediana (la raya dentro de la caja): cuanto más a la izquierda, más rápido. La caja reúne la mitad central de las vueltas; si es estrecha, el ritmo fue constante. Las líneas abarcan el 90 % central. No cuentan la primera vuelta, las de boxes, las de SC, VSC o bandera roja, ni las muy lentas. Solo salen pilotos con al menos 5 vueltas válidas.</p>
 <div id="pace"></div>
@@ -76,6 +85,9 @@ const times = document.getElementById("times");
 const pace = document.getElementById("pace");
 const phases = document.getElementById("phases");
 const early = document.getElementById("early");
+const weather = document.getElementById("weather");
+const weatherSummary = document.getElementById("weather-summary");
+const weatherTable = document.getElementById("weather-table");
 const positions = document.getElementById("positions");
 const positionsTable = document.getElementById("positions-table");
 const timesTable = document.getElementById("times-table");
@@ -126,16 +138,56 @@ function syncLaps(from, others) {
   });
 }
 
+// "3" o "3–5" para un tramo en vueltas del líder
+function lapSpan(start, end) {
+  const first = Math.floor(start) + 1;
+  const last = Math.max(first, Math.ceil(end));
+  return first === last ? `${first}` : `${first}–${last}`;
+}
+
+// Une los tramos que comparten vuelta, para no repetirla en el texto
+function mergeLaps(periods) {
+  const merged = [];
+  for (const [start, end] of periods) {
+    const last = merged.at(-1);
+    if (last && Math.floor(start) < Math.ceil(last[1])) last[1] = Math.max(last[1], end);
+    else merged.push([start, end]);
+  }
+  return merged;
+}
+
+function lapList(spans) {
+  const unique = [...new Set(spans)];
+  return `${unique.length > 1 || unique[0].includes("–") ? "vueltas" : "vuelta"} ${unique.join(", ")}`;
+}
+
+function showWeather(figure, rain) {
+  const [track, air, humidity, wind] = figure.data;
+  const span = (values, unit) => {
+    const valid = values.filter(v => v !== null);
+    if (!valid.length) return "sin datos";
+    const [low, high] = [Math.min(...valid), Math.max(...valid)].map(Math.round);
+    return `${low === high ? low : `${low}–${high}`} ${unit}`;
+  };
+  weatherSummary.textContent = [
+    `Pista: ${span(track.y, "°C")}`,
+    `Aire: ${span(air.y, "°C")}`,
+    rain.length ? `Lluvia: ${lapList(mergeLaps(rain).map(([start, end]) => lapSpan(start, end)))}` : "Sin lluvia registrada",
+  ].join(" · ");
+  const raining = lap => rain.some(([start, end]) => start <= lap && lap < end);
+  weatherTable.replaceChildren(
+    row("th", ["Vuelta", "Pista (°C)", "Aire (°C)", "Humedad (%)", "Viento (km/h)", "Lluvia"]),
+    ...track.x.map((lap, i) => row("td", [
+      Math.floor(lap) + 1, track.y[i] ?? "–", air.y[i], humidity.y[i], wind.y[i], raining(lap) ? "Sí" : "No",
+    ])));
+}
+
 const phaseNames = { SC: "Safety car (SC)", VSC: "Safety car virtual (VSC)", RED: "Bandera roja" };
 
 function showPhases(list) {
   const texts = Object.entries(phaseNames).flatMap(([kind, name]) => {
-    const laps = list.filter(p => p.kind === kind).map(p => {
-      const first = Math.floor(p.start) + 1;
-      const last = Math.max(first, Math.ceil(p.end));
-      return first === last ? `${first}` : `${first}–${last}`;
-    });
-    return laps.length ? [`${name}: ${laps.length > 1 || laps[0].includes("–") ? "vueltas" : "vuelta"} ${laps.join(", ")}`] : [];
+    const spans = list.filter(p => p.kind === kind).map(p => lapSpan(p.start, p.end));
+    return spans.length ? [`${name}: ${lapList(spans)}`] : [];
   });
   phases.textContent = texts.join(" · ") || "Sin SC, VSC ni bandera roja";
 }
@@ -185,8 +237,8 @@ async function showRace() {
   if (Number(race.value) !== r.session_key) return;
   if (!figures) {
     info.textContent += " · No se han podido cargar los datos. Recarga la página para reintentarlo.";
-    [chart, stints, positions, times, pace].forEach(Plotly.purge);
-    [table, stintsTable, positionsTable, timesTable, paceTable, phases, early].forEach(t => t.replaceChildren());
+    [chart, stints, positions, times, weather, pace].forEach(Plotly.purge);
+    [table, stintsTable, positionsTable, timesTable, weatherTable, weatherSummary, paceTable, phases, early].forEach(t => t.replaceChildren());
     return;
   }
   const config = { responsive: true, displaylogo: false };
@@ -195,12 +247,14 @@ async function showRace() {
     Plotly.react(stints, figures.stints.data, figures.stints.layout, config),
     Plotly.react(positions, figures.positions.data, figures.positions.layout, config),
     Plotly.react(times, figures.times.data, figures.times.layout, config),
+    Plotly.react(weather, figures.weather.data, figures.weather.layout, config),
     Plotly.react(pace, figures.pace.data, figures.pace.layout, config),
   ]);
-  const byLap = [chart, stints, positions, times];
+  const byLap = [chart, stints, positions, times, weather];
   byLap.forEach(c => syncLaps(c, byLap.filter(other => other !== c)));
   showPhases(figures.phases);
   showEarly(figures.early);
+  showWeather(figures.weather, figures.rain);
   showLapTable(positionsTable, figures.positions.data, (d, i) => d.y[i]);
   showLapTable(table, figures.gaps.data, (d, i) => d.y[i]?.toFixed(1));
   showLapTable(timesTable, figures.times.data, (d, i) => d.customdata[i]);
