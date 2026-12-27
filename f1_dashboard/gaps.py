@@ -27,6 +27,13 @@ def lap_ends(laps: pd.DataFrame) -> pd.DataFrame:
     return laps.dropna(subset="end")[["driver_number", "lap_number", "end"]]
 
 
+def starting_grid(positions: pd.DataFrame, start: pd.Timestamp) -> dict[int, int]:
+    """Posición de cada piloto justo antes de la salida, por número de piloto."""
+    readings = _parse_dates(positions, "date")
+    before = readings[readings["date"] <= start]
+    return before.groupby("driver_number")["position"].last().astype(int).to_dict()
+
+
 def lap_gaps(
     laps: pd.DataFrame, intervals: pd.DataFrame, positions: pd.DataFrame
 ) -> pd.DataFrame:

@@ -13,6 +13,7 @@
   #chart { height: 620px; }
   #stints, #pace { height: 640px; }
   #times { height: 560px; }
+  #positions { height: 680px; }
   h2 { margin-top: 40px; }
   .note { color: #a0a0a8; }
   .table { overflow-x: auto; }
@@ -31,6 +32,7 @@
 <h2>Diferencia con el líder, vuelta a vuelta</h2>
 <p class="note">Pulsa un piloto en la leyenda para mostrarlo u ocultarlo; doble clic para verlo solo. Los compañeros de equipo comparten color: uno va en línea continua y otro en discontinua.</p>
 <p id="phases"></p>
+<p id="early"></p>
 <div id="chart"></div>
 <details>
   <summary>Ver los datos en una tabla (segundos)</summary>
@@ -42,6 +44,13 @@
 <details>
   <summary>Ver los stints en una tabla</summary>
   <div class="table"><table id="stints-table"></table></div>
+</details>
+<h2>Posiciones vuelta a vuelta</h2>
+<p class="note">La vuelta 0 es la parrilla de salida. El punto (●) marca la vuelta en la que el piloto entra en boxes y el aspa (✕), un abandono. Los cambios de neumáticos con bandera roja no cuentan como paradas. Haz doble clic en un piloto de la leyenda para verlo solo. Son posiciones en pista: no incluyen sanciones posteriores a la carrera.</p>
+<div id="positions"></div>
+<details>
+  <summary>Ver las posiciones en una tabla</summary>
+  <div class="table"><table id="positions-table"></table></div>
 </details>
 <h2>Tiempos por vuelta</h2>
 <p class="note">Al inicio se ven los tres primeros; activa los demás en la leyenda. Los picos son paradas en boxes o fases neutralizadas.</p>
@@ -66,6 +75,9 @@ const stints = document.getElementById("stints");
 const times = document.getElementById("times");
 const pace = document.getElementById("pace");
 const phases = document.getElementById("phases");
+const early = document.getElementById("early");
+const positions = document.getElementById("positions");
+const positionsTable = document.getElementById("positions-table");
 const timesTable = document.getElementById("times-table");
 const paceTable = document.getElementById("pace-table");
 const stintsTable = document.getElementById("stints-table");
@@ -84,8 +96,8 @@ function showLapTable(table, drivers, value) {
   const cells = drivers.map(d => new Map(d.x.map((lap, i) => [lap, value(d, i)])));
   const laps = Math.max(...drivers.map(d => d.x.at(-1)));
   table.replaceChildren(row("th", ["Vuelta", ...drivers.map(d => d.name)]));
-  for (let lap = 1; lap <= laps; lap++) {
-    table.append(row("td", [lap, ...cells.map(c => c.get(lap) ?? "–")]));
+  for (let lap = Math.min(1, ...drivers.map(d => d.x[0])); lap <= laps; lap++) {
+    table.append(row("td", [lap || "Salida", ...cells.map(c => c.get(lap) ?? "–")]));
   }
 }
 
@@ -128,6 +140,15 @@ function showPhases(list) {
   phases.textContent = texts.join(" · ") || "Sin SC, VSC ni bandera roja";
 }
 
+function showEarly(drivers) {
+  const texts = [["Abandono en la primera vuelta", true], ["No tomó la salida", false]].flatMap(([text, started]) => {
+    const codes = drivers.filter(d => d.started === started).map(d => d.code);
+    return codes.length ? [`${text}: ${codes.join(", ")}`] : [];
+  });
+  early.textContent = texts.join(" · ");
+  early.hidden = !texts.length;
+}
+
 function formatTime(seconds) {
   const ms = Math.round(seconds * 1000);
   return `${Math.floor(ms / 60000)}:${((ms % 60000) / 1000).toFixed(3).padStart(6, "0")}`;
@@ -164,20 +185,23 @@ async function showRace() {
   if (Number(race.value) !== r.session_key) return;
   if (!figures) {
     info.textContent += " · No se han podido cargar los datos. Recarga la página para reintentarlo.";
-    [chart, stints, times, pace].forEach(Plotly.purge);
-    [table, stintsTable, timesTable, paceTable, phases].forEach(t => t.replaceChildren());
+    [chart, stints, positions, times, pace].forEach(Plotly.purge);
+    [table, stintsTable, positionsTable, timesTable, paceTable, phases, early].forEach(t => t.replaceChildren());
     return;
   }
   const config = { responsive: true, displaylogo: false };
   await Promise.all([
     Plotly.react(chart, figures.gaps.data, figures.gaps.layout, config),
     Plotly.react(stints, figures.stints.data, figures.stints.layout, config),
+    Plotly.react(positions, figures.positions.data, figures.positions.layout, config),
     Plotly.react(times, figures.times.data, figures.times.layout, config),
     Plotly.react(pace, figures.pace.data, figures.pace.layout, config),
   ]);
-  const byLap = [chart, stints, times];
+  const byLap = [chart, stints, positions, times];
   byLap.forEach(c => syncLaps(c, byLap.filter(other => other !== c)));
   showPhases(figures.phases);
+  showEarly(figures.early);
+  showLapTable(positionsTable, figures.positions.data, (d, i) => d.y[i]);
   showLapTable(table, figures.gaps.data, (d, i) => d.y[i]?.toFixed(1));
   showLapTable(timesTable, figures.times.data, (d, i) => d.customdata[i]);
   showPaceTable(figures.paceTable);

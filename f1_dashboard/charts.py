@@ -2,6 +2,8 @@
 
 import plotly.graph_objects as go
 
+from f1_dashboard.stints import pit_stops
+
 INK = "#e8e8ea"
 MUTED = "#a0a0a8"
 GRID = "#2c2c34"
@@ -138,6 +140,61 @@ def gaps_figure(race: dict) -> go.Figure:
     gaps = sorted(gap for driver in race["drivers"] for gap in driver["gaps"])
     top = max(gaps[int(len(gaps) * 0.97)], 10) * 1.05
     figure.update_yaxes(**AXIS, title="Segundos tras el líder", range=[top, -top * 0.02])
+    return figure
+
+
+def positions_figure(race: dict) -> go.Figure:
+    """Posición por vuelta desde la parrilla (vuelta 0), con las paradas y los abandonos.
+
+    Un punto marca la vuelta de entrada a boxes y un aspa, el abandono.
+    """
+    drivers = [
+        driver
+        | {"laps": [0, *driver["laps"]], "positions": [driver["grid"], *driver["positions"]]}
+        for driver in race["drivers"]
+    ]
+    # Quien abandonó en la primera vuelta solo tiene su puesto en la parrilla
+    drivers += [
+        driver | {"laps": [0], "positions": [driver["grid"]], "dnf": True, "stints": [], "times": []}
+        for driver in race["early"]
+        if driver["started"]
+    ]
+    for driver in drivers:
+        stops = pit_stops(driver, race["phases"])
+        driver["symbols"] = {lap: ("circle", 8) for lap in stops}
+        if driver["dnf"]:
+            driver["symbols"][driver["laps"][-1]] = ("x", 9)
+        notes = {
+            lap: f" · Boxes: {COMPOUNDS[old][0].lower()} → {COMPOUNDS[new][0].lower()}"
+            for lap, (old, new) in stops.items()
+        }
+        driver["notes"] = [notes.get(lap, "") for lap in driver["laps"]]
+
+    figure = _driver_lines(
+        race | {"drivers": drivers}, "positions", "notes", "<b>P%{y}</b>%{customdata}", len(drivers)
+    )
+    for trace, driver in zip(figure.data, drivers):
+        symbols = [driver["symbols"].get(lap, ("circle", 0)) for lap in trace.x]
+        trace.update(
+            mode="lines+markers",
+            marker={
+                "symbol": [symbol for symbol, _ in symbols],
+                "size": [size for _, size in symbols],
+                "opacity": 1,
+                "line": {"color": SURFACE, "width": 1},
+            },
+            cliponaxis=False,
+        )
+    last = max(max(p for p in driver["positions"] if p) for driver in drivers)
+    figure.update_yaxes(
+        **AXIS,
+        title="Posición",
+        tick0=1,
+        dtick=1,
+        ticklabelstandoff=8,
+        range=[last + 0.5, 0.5],
+        fixedrange=True,
+    )
     return figure
 
 

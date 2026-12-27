@@ -2,6 +2,8 @@
 
 import pandas as pd
 
+RED_FLAG_LAP = 500  # segundos: una vuelta más larga incluye la carrera detenida
+
 
 def driver_stints(stints: pd.DataFrame) -> dict[int, list[dict]]:
     """Stints de cada piloto, en orden, por número de piloto."""
@@ -18,4 +20,29 @@ def driver_stints(stints: pd.DataFrame) -> dict[int, list[dict]]:
             for row in rows.itertuples()
         ]
         for number, rows in stints.groupby("driver_number")
+    }
+
+
+def pit_stops(driver: dict, phases: list[dict]) -> dict[int, tuple[str, str]]:
+    """Paradas de un piloto: vuelta en la que entra y compuestos que quita y pone.
+
+    Se deducen de los cambios de neumáticos, porque /pit no tiene todas las
+    carreras. Los cambios con bandera roja no cuentan como paradas.
+    """
+    times = dict(zip(driver["laps"], driver["times"]))
+
+    def stopped(lap: int) -> bool:
+        time = times.get(lap)
+        if time is not None:
+            return time > RED_FLAG_LAP
+        return any(
+            phase["kind"] == "RED" and phase["start"] < lap and lap - 1 < phase["end"]
+            for phase in phases
+        )
+
+    stints = driver["stints"]
+    return {
+        old["end"]: (old["compound"], new["compound"])
+        for old, new in zip(stints, stints[1:])
+        if not stopped(old["end"]) and not stopped(new["start"])
     }
