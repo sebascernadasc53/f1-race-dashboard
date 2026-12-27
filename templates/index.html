@@ -11,7 +11,9 @@
   label { display: grid; gap: 4px; }
   select { font: inherit; padding: 6px; }
   #chart { height: 620px; }
-  #stints { height: 640px; }
+  #stints, #pace { height: 640px; }
+  #times { height: 560px; }
+  h2 { margin-top: 40px; }
   .note { color: #a0a0a8; }
   .table { overflow-x: auto; }
   table { border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
@@ -28,18 +30,31 @@
 <p id="info"></p>
 <h2>Diferencia con el líder, vuelta a vuelta</h2>
 <p class="note">Pulsa un piloto en la leyenda para mostrarlo u ocultarlo; doble clic para verlo solo. Los compañeros de equipo comparten color: uno va en línea continua y otro en discontinua.</p>
+<p id="phases"></p>
 <div id="chart"></div>
 <details>
   <summary>Ver los datos en una tabla (segundos)</summary>
   <div class="table"><table id="table"></table></div>
 </details>
 <h2>Stints de neumáticos</h2>
-<p class="note">Barra lisa: neumático nuevo. Barra rayada: usado, con vueltas previas al montarlo. Pilotos en orden de llegada. Las vueltas están alineadas con el gráfico de arriba: al ampliar uno, se amplía el otro.</p>
+<p class="note">Barra lisa: neumático nuevo. Barra rayada: usado, con vueltas previas al montarlo. Pilotos en orden de llegada. Las vueltas están alineadas con el gráfico de arriba: al ampliar uno, se amplían los demás.</p>
 <div id="stints"></div>
 <details>
   <summary>Ver los stints en una tabla</summary>
   <div class="table"><table id="stints-table"></table></div>
 </details>
+<h2>Tiempos por vuelta</h2>
+<p class="note">Al inicio se ven los tres primeros; activa los demás en la leyenda. Los picos son paradas en boxes o fases neutralizadas.</p>
+<div id="times"></div>
+<details>
+  <summary>Ver los tiempos en una tabla</summary>
+  <div class="table"><table id="times-table"></table></div>
+</details>
+<h2>Ritmo de carrera</h2>
+<p class="note">Tiempos de vuelta de cada piloto, ordenados por su mediana (la raya dentro de la caja): cuanto más a la izquierda, más rápido. La caja reúne la mitad central de las vueltas; si es estrecha, el ritmo fue constante. Las líneas abarcan el 90 % central. No cuentan la primera vuelta, las de boxes, las de SC, VSC o bandera roja, ni las muy lentas. Solo salen pilotos con al menos 5 vueltas válidas.</p>
+<div id="pace"></div>
+<div class="table"><table id="pace-table"></table></div>
+<p class="note">La diferencia compara la mediana de cada piloto con la del más rápido. La regularidad es el ancho de la caja: menos es más constante. Los tiempos por compuesto son medianas y dependen del momento de la carrera en que se usó.</p>
 <script>
 const races = __RACES__;
 const year = document.getElementById("year");
@@ -48,6 +63,11 @@ const info = document.getElementById("info");
 const chart = document.getElementById("chart");
 const table = document.getElementById("table");
 const stints = document.getElementById("stints");
+const times = document.getElementById("times");
+const pace = document.getElementById("pace");
+const phases = document.getElementById("phases");
+const timesTable = document.getElementById("times-table");
+const paceTable = document.getElementById("pace-table");
 const stintsTable = document.getElementById("stints-table");
 
 function row(tag, values) {
@@ -60,12 +80,12 @@ function row(tag, values) {
   return tr;
 }
 
-function showTable(drivers) {
-  const gaps = drivers.map(d => new Map(d.x.map((lap, i) => [lap, d.y[i]])));
+function showLapTable(table, drivers, value) {
+  const cells = drivers.map(d => new Map(d.x.map((lap, i) => [lap, value(d, i)])));
   const laps = Math.max(...drivers.map(d => d.x.at(-1)));
   table.replaceChildren(row("th", ["Vuelta", ...drivers.map(d => d.name)]));
   for (let lap = 1; lap <= laps; lap++) {
-    table.append(row("td", [lap, ...gaps.map(g => g.get(lap)?.toFixed(1) ?? "–")]));
+    table.append(row("td", [lap, ...cells.map(c => c.get(lap) ?? "–")]));
   }
 }
 
@@ -81,14 +101,53 @@ function showStintsTable(figure) {
     ...rows.map(values => row("td", values)));
 }
 
-// Copia en un gráfico las vueltas que se amplían en el otro
-function syncLaps(from, to) {
+// Copia en los demás gráficos las vueltas que se amplían en uno
+function syncLaps(from, others) {
+  from.removeAllListeners("plotly_relayout");
   from.on("plotly_relayout", () => {
     const range = from.layout.xaxis.range;
-    if (range.some((lap, i) => Math.abs(lap - to.layout.xaxis.range[i]) > 0.001)) {
-      Plotly.relayout(to, { "xaxis.range": [...range] });
+    for (const to of others) {
+      if (range.some((lap, i) => Math.abs(lap - to.layout.xaxis.range[i]) > 0.001)) {
+        Plotly.relayout(to, { "xaxis.range": [...range] });
+      }
     }
   });
+}
+
+const phaseNames = { SC: "Safety car (SC)", VSC: "Safety car virtual (VSC)", RED: "Bandera roja" };
+
+function showPhases(list) {
+  const texts = Object.entries(phaseNames).flatMap(([kind, name]) => {
+    const laps = list.filter(p => p.kind === kind).map(p => {
+      const first = Math.floor(p.start) + 1;
+      const last = Math.max(first, Math.ceil(p.end));
+      return first === last ? `${first}` : `${first}–${last}`;
+    });
+    return laps.length ? [`${name}: ${laps.length > 1 || laps[0].includes("–") ? "vueltas" : "vuelta"} ${laps.join(", ")}`] : [];
+  });
+  phases.textContent = texts.join(" · ") || "Sin SC, VSC ni bandera roja";
+}
+
+function formatTime(seconds) {
+  const ms = Math.round(seconds * 1000);
+  return `${Math.floor(ms / 60000)}:${((ms % 60000) / 1000).toFixed(3).padStart(6, "0")}`;
+}
+
+const compoundNames = { SOFT: "Blando", MEDIUM: "Medio", HARD: "Duro", INTERMEDIATE: "Intermedio", WET: "Lluvia" };
+
+function showPaceTable(drivers) {
+  const compounds = Object.keys(compoundNames).filter(c => drivers.some(d => d.compounds[c]));
+  paceTable.replaceChildren(
+    row("th", ["Piloto", "Diferencia", "Mediana", "Mejor vuelta", "Regularidad", "Vueltas válidas", ...compounds.map(c => compoundNames[c])]),
+    ...drivers.map(d => row("td", [
+      d.code,
+      d.delta ? `+${d.delta.toFixed(2)} s` : "–",
+      formatTime(d.median),
+      formatTime(d.best),
+      `${d.spread.toFixed(2)} s`,
+      d.laps,
+      ...compounds.map(c => d.compounds[c] ? formatTime(d.compounds[c]) : "–"),
+    ])));
 }
 
 async function showRace() {
@@ -105,19 +164,23 @@ async function showRace() {
   if (Number(race.value) !== r.session_key) return;
   if (!figures) {
     info.textContent += " · No se han podido cargar los datos. Recarga la página para reintentarlo.";
-    [chart, stints].forEach(Plotly.purge);
-    [table, stintsTable].forEach(t => t.replaceChildren());
+    [chart, stints, times, pace].forEach(Plotly.purge);
+    [table, stintsTable, timesTable, paceTable, phases].forEach(t => t.replaceChildren());
     return;
   }
   const config = { responsive: true, displaylogo: false };
   await Promise.all([
     Plotly.react(chart, figures.gaps.data, figures.gaps.layout, config),
     Plotly.react(stints, figures.stints.data, figures.stints.layout, config),
+    Plotly.react(times, figures.times.data, figures.times.layout, config),
+    Plotly.react(pace, figures.pace.data, figures.pace.layout, config),
   ]);
-  [chart, stints].forEach(c => c.removeAllListeners("plotly_relayout"));
-  syncLaps(chart, stints);
-  syncLaps(stints, chart);
-  showTable(figures.gaps.data);
+  const byLap = [chart, stints, times];
+  byLap.forEach(c => syncLaps(c, byLap.filter(other => other !== c)));
+  showPhases(figures.phases);
+  showLapTable(table, figures.gaps.data, (d, i) => d.y[i]?.toFixed(1));
+  showLapTable(timesTable, figures.times.data, (d, i) => d.customdata[i]);
+  showPaceTable(figures.paceTable);
   showStintsTable(figures.stints);
 }
 

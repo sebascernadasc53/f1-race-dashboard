@@ -8,8 +8,10 @@ import pandas as pd
 from plotly.offline import get_plotlyjs
 
 from f1_dashboard.api import fetch, get_races
-from f1_dashboard.charts import gaps_figure, stints_figure
-from f1_dashboard.gaps import lap_gaps
+from f1_dashboard.charts import gaps_figure, pace_figure, stints_figure, times_figure
+from f1_dashboard.gaps import lap_ends, lap_gaps
+from f1_dashboard.pace import lap_times, race_pace
+from f1_dashboard.phases import race_phases
 from f1_dashboard.stints import driver_stints
 
 ROOT = Path(__file__).parent
@@ -39,9 +41,14 @@ def process_race(
     positions: pd.DataFrame,
     drivers: pd.DataFrame,
     stints: pd.DataFrame,
+    race_control: pd.DataFrame,
 ) -> dict:
-    """Diferencias por vuelta y stints de cada piloto, en orden de llegada."""
-    gaps = lap_gaps(laps, intervals, positions)
+    """Datos por vuelta y stints de cada piloto, en orden de llegada, y fases de carrera."""
+    ends = lap_ends(laps)
+    start = pd.to_datetime(laps["date_start"], format="ISO8601", utc=True).min()
+    phases = race_phases(race_control, ends, start)
+    times = lap_times(laps, ends, phases)
+    gaps = lap_gaps(laps, intervals, positions).merge(times, on=["driver_number", "lap_number"])
     info = drivers.drop_duplicates("driver_number").set_index("driver_number")
     tyres = driver_stints(stints)
     result = []
@@ -56,12 +63,15 @@ def process_race(
                 "laps": rows["lap_number"].tolist(),
                 "gaps": rows["gap"].tolist(),
                 "positions": rows["position"].astype(int).tolist(),
+                "times": [None if pd.isna(time) else time for time in rows["time"]],
+                "neutral": rows.loc[rows["neutral"], "lap_number"].tolist(),
                 "stints": tyres.get(number, []),
             }
         )
     # Primero quien completó más vueltas; a igualdad, por posición final
     result.sort(key=lambda d: (-d["laps"][-1], d["positions"][-1]))
-    return {"drivers": result}
+    marks = [{key: phase[key] for key in ("kind", "start", "end")} for phase in phases]
+    return {"drivers": result, "phases": marks}
 
 
 def load_race(session_key: int) -> dict:
@@ -69,7 +79,7 @@ def load_race(session_key: int) -> dict:
     path = RACES / f"{session_key}.json"
     if not path.exists():
         print(f"Descargando la carrera {session_key}")
-        endpoints = ("laps", "intervals", "position", "drivers", "stints")
+        endpoints = ("laps", "intervals", "position", "drivers", "stints", "race_control")
         race = process_race(*(fetch(name, session_key=session_key) for name in endpoints))
         RACES.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(race, ensure_ascii=False), encoding="utf-8")
@@ -83,9 +93,14 @@ def main() -> None:
     versions = []
     for session_key in races["session_key"]:
         race = load_race(session_key)
+        pace = race_pace(race)
         figures = {
             "gaps": gaps_figure(race).to_plotly_json(),
             "stints": stints_figure(race).to_plotly_json(),
+            "times": times_figure(race).to_plotly_json(),
+            "pace": pace_figure(race, pace).to_plotly_json(),
+            "paceTable": pace,
+            "phases": race["phases"],
         }
         content = json.dumps(figures)
         (charts / f"{session_key}.json").write_text(content, encoding="utf-8")

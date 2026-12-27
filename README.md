@@ -32,5 +32,7 @@ Cada push a `main` genera la página y la publica en GitHub Pages.
 - `f1_dashboard/api.py`: cliente de la API de [OpenF1](https://openf1.org)
 - `f1_dashboard/gaps.py`: cálculo de diferencias vuelta a vuelta
 - `f1_dashboard/stints.py`: stints de neumáticos
+- `f1_dashboard/phases.py`: fases con SC, VSC y bandera roja
+- `f1_dashboard/pace.py`: tiempos por vuelta y ritmo
 - `f1_dashboard/charts.py`: gráficos
-- `data/races/`: diferencias y stints ya calculados de cada carrera
+- `data/races/`: datos ya calculados de cada carrera

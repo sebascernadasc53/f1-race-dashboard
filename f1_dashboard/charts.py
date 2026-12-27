@@ -7,6 +7,8 @@ MUTED = "#a0a0a8"
 GRID = "#2c2c34"
 SURFACE = "#17171c"
 VISIBLE_DRIVERS = 10
+VISIBLE_TIMES = 3
+MAX_LAP_TIME = 600  # segundos
 # Márgenes laterales comunes, para que las vueltas de ambos gráficos queden alineadas
 MARGIN = {"l": 60, "r": 90, "autoexpand": False}
 
@@ -21,29 +23,56 @@ COMPOUNDS = {
 }
 
 
-def _fill_laps(driver: dict, column: str) -> list:
+# Etiqueta y color de cada fase neutralizada
+PHASES = {"SC": ("SC", "#f2b824"), "VSC": ("VSC", "#5aa9e6"), "RED": ("ROJA", "#ef5a5f")}
+AXIS = {"gridcolor": GRID, "zeroline": False, "tickfont": {"color": MUTED}}
+
+
+def format_time(seconds: float) -> str:
+    """87.345 -> 1:27.345"""
+    minutes, milliseconds = divmod(round(seconds * 1000), 60_000)
+    return f"{minutes}:{milliseconds / 1000:06.3f}"
+
+
+def _as_date(seconds: float | None) -> str | None:
+    """Tiempo como fecha: así Plotly rotula el eje en minutos y segundos con cualquier zoom."""
+    return None if seconds is None else f"1970-01-01 00:{format_time(seconds).zfill(9)}"
+
+
+def _fill_laps(driver: dict, values: list) -> list:
     """Valores de todas las vueltas; None corta la línea donde faltan datos."""
-    values = dict(zip(driver["laps"], driver[column]))
-    return [values.get(lap) for lap in range(driver["laps"][0], driver["laps"][-1] + 1)]
+    by_lap = dict(zip(driver["laps"], values))
+    return [by_lap.get(lap) for lap in range(driver["laps"][0], driver["laps"][-1] + 1)]
 
 
 def _lap_range(race: dict) -> list:
     return [0, max(driver["laps"][-1] for driver in race["drivers"]) + 0.5]
 
 
-def gaps_figure(race: dict) -> go.Figure:
-    """Diferencia con el líder por vuelta, con una línea por piloto.
+def _base_layout(**margin) -> dict:
+    return {
+        "template": "none",
+        "paper_bgcolor": SURFACE,
+        "plot_bgcolor": SURFACE,
+        "font": {"family": "system-ui, sans-serif", "color": INK},
+        "margin": {**MARGIN, **margin},
+        "hoverlabel": {"bgcolor": SURFACE, "bordercolor": GRID, "font": {"color": INK}},
+    }
+
+
+def _driver_lines(race: dict, y: str, customdata: str, hovertemplate: str, visible: int) -> go.Figure:
+    """Una línea por piloto a lo largo de las vueltas.
 
     Los compañeros de equipo comparten color: el segundo va en discontinua.
-    Al inicio se ven los diez primeros; el resto se activa en la leyenda.
+    Al inicio se ven los `visible` primeros; el resto se activa en la leyenda.
     """
     figure = go.Figure()
     teams = set()
     for index, driver in enumerate(race["drivers"]):
         figure.add_scatter(
             x=list(range(driver["laps"][0], driver["laps"][-1] + 1)),
-            y=_fill_laps(driver, "gaps"),
-            customdata=_fill_laps(driver, "positions"),
+            y=_fill_laps(driver, driver[y]),
+            customdata=_fill_laps(driver, driver[customdata]),
             name=driver["code"],
             mode="lines",
             line={
@@ -51,27 +80,140 @@ def gaps_figure(race: dict) -> go.Figure:
                 "width": 2,
                 "dash": "dash" if driver["team"] in teams else "solid",
             },
-            visible=True if index < VISIBLE_DRIVERS else "legendonly",
-            hovertemplate="<b>+%{y:.1f} s</b> · P%{customdata}",
+            visible=True if index < visible else "legendonly",
+            hovertemplate=hovertemplate,
         )
         teams.add(driver["team"])
+    figure.update_layout(
+        **_base_layout(t=64, b=50),
+        hovermode="x unified",
+        xaxis={
+            **AXIS,
+            "title": "Vuelta",
+            "range": _lap_range(race),
+            "hoverformat": "d",
+            "unifiedhovertitle": {"text": "Vuelta %{x}"},
+        },
+    )
+    _add_phases(figure, race)
+    return figure
 
+
+def _add_phases(figure: go.Figure, race: dict) -> None:
+    """Franjas verticales con etiqueta para SC, VSC y bandera roja."""
+    # Las etiquetas muy juntas se reparten en varias alturas para que no se tapen
+    min_distance = _lap_range(race)[1] * 0.12
+    last_in_row = [float("-inf")] * 3
+    for phase in race["phases"]:
+        label, colour = PHASES[phase["kind"]]
+        figure.add_vrect(
+            x0=phase["start"], x1=phase["end"], fillcolor=colour, opacity=0.22, line_width=0, layer="below"
+        )
+        centre = (phase["start"] + phase["end"]) / 2
+        row = next(
+            (i for i, last in enumerate(last_in_row) if centre - last >= min_distance),
+            last_in_row.index(min(last_in_row)),
+        )
+        last_in_row[row] = centre
+        figure.add_annotation(
+            x=centre,
+            y=1,
+            yref="paper",
+            yanchor="bottom",
+            yshift=2 + 20 * row,
+            showarrow=False,
+            text=f"<b>{label}</b>",
+            font={"size": 11, "color": SURFACE},
+            bgcolor=colour,
+            borderpad=2,
+        )
+
+
+def gaps_figure(race: dict) -> go.Figure:
+    """Diferencia con el líder por vuelta."""
+    figure = _driver_lines(
+        race, "gaps", "positions", "<b>+%{y:.1f} s</b> · P%{customdata}", VISIBLE_DRIVERS
+    )
     # Una parada larga o una bandera roja no debe aplastar el resto del gráfico
     gaps = sorted(gap for driver in race["drivers"] for gap in driver["gaps"])
     top = max(gaps[int(len(gaps) * 0.97)], 10) * 1.05
-    axis = {"gridcolor": GRID, "zeroline": False, "tickfont": {"color": MUTED}}
-    figure.update_layout(
-        template="none",
-        paper_bgcolor=SURFACE,
-        plot_bgcolor=SURFACE,
-        font={"family": "system-ui, sans-serif", "color": INK},
-        margin={**MARGIN, "t": 16, "b": 50},
-        hovermode="x unified",
-        hoverlabel={"bgcolor": SURFACE, "bordercolor": GRID, "font": {"color": INK}},
-        xaxis={**axis, "title": "Vuelta", "range": _lap_range(race), "hoverformat": "d", "unifiedhovertitle": {"text": "Vuelta %{x}"}},
-        yaxis={**axis, "title": "Segundos tras el líder", "range": [top, -top * 0.02]},
+    figure.update_yaxes(**AXIS, title="Segundos tras el líder", range=[top, -top * 0.02])
+    return figure
+
+
+def times_figure(race: dict) -> go.Figure:
+    """Tiempo de cada vuelta."""
+    drivers = [
+        driver
+        | {
+            # Una vuelta con bandera roja puede durar más de una hora: no es un tiempo real
+            "dates": [_as_date(t if t and t < MAX_LAP_TIME else None) for t in driver["times"]],
+            "labels": [format_time(t) if t else None for t in driver["times"]],
+        }
+        for driver in race["drivers"]
+    ]
+    figure = _driver_lines(
+        race | {"drivers": drivers}, "dates", "labels", "<b>%{customdata}</b>", VISIBLE_TIMES
+    )
+    times = sorted(t for driver in race["drivers"] for t in driver["times"] if t)
+    fastest, typical = times[0], times[len(times) // 2]
+    figure.update_yaxes(
+        **AXIS,
+        title="Tiempo de vuelta",
+        type="date",
+        tickformat="%-M:%S.%1f",
+        range=[_as_date(fastest - 0.5), _as_date(typical * 1.1)],
     )
     return figure
+
+
+def pace_figure(race: dict, pace: list[dict]) -> go.Figure:
+    """Reparto de los tiempos de las vueltas limpias de cada piloto, del más rápido al más lento."""
+    colours = {driver["code"]: driver["colour"] for driver in race["drivers"]}
+    codes = [driver["code"] for driver in pace]
+    figure = go.Figure()
+    for driver in pace:
+        low, q1, middle, q3, high = map(_as_date, driver["box"])
+        figure.add_box(
+            lowerfence=[low],
+            q1=[q1],
+            median=[middle],
+            q3=[q3],
+            upperfence=[high],
+            y=[driver["code"]],
+            name=driver["code"],
+            orientation="h",
+            line={"color": f"#{colours[driver['code']]}", "width": 2},
+            hoverinfo="x",
+        )
+    figure.update_layout(
+        **_base_layout(t=16, b=64),
+        showlegend=False,
+        boxgap=0.35,
+        xaxis={
+            **AXIS,
+            "title": "Tiempo de vuelta",
+            "type": "date",
+            "tickformat": "%-M:%S.%1f",
+            "hoverformat": "%-M:%S.%3f",
+        },
+        yaxis=_driver_axis(codes),
+    )
+    return figure
+
+
+def _driver_axis(codes: list[str]) -> dict:
+    """Eje con una fila por piloto, de arriba abajo."""
+    return {
+        **AXIS,
+        "showgrid": False,
+        "categoryorder": "array",
+        "categoryarray": codes,
+        "range": [len(codes) - 0.5, -0.5],
+        "tickmode": "array",
+        "tickvals": codes,
+        "fixedrange": True,
+    }
 
 
 def stints_figure(race: dict) -> go.Figure:
@@ -129,28 +271,13 @@ def stints_figure(race: dict) -> go.Figure:
             )
 
     codes = [driver["code"] for driver in race["drivers"]]
-    axis = {"gridcolor": GRID, "zeroline": False, "tickfont": {"color": MUTED}}
     figure.update_layout(
-        template="none",
-        paper_bgcolor=SURFACE,
-        plot_bgcolor=SURFACE,
-        font={"family": "system-ui, sans-serif", "color": INK},
-        margin={**MARGIN, "t": 60, "b": 50},
+        **_base_layout(t=60, b=50),
         barmode="overlay",
         bargap=0.2,
         showlegend=True,
         legend={"orientation": "h", "x": 0, "y": 1, "yanchor": "bottom"},
-        hoverlabel={"bgcolor": SURFACE, "bordercolor": GRID, "font": {"color": INK}},
-        xaxis={**axis, "title": "Vuelta", "range": _lap_range(race)},
-        yaxis={
-            **axis,
-            "showgrid": False,
-            "categoryorder": "array",
-            "categoryarray": codes,
-            "range": [len(codes) - 0.5, -0.5],
-            "tickmode": "array",
-            "tickvals": codes,
-            "fixedrange": True,
-        },
+        xaxis={**AXIS, "title": "Vuelta", "range": _lap_range(race)},
+        yaxis=_driver_axis(codes),
     )
     return figure
