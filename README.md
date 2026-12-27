@@ -31,5 +31,6 @@ Cada push a `main` genera la página y la publica en GitHub Pages.
 - `.github/workflows/pages.yml`: publicación en GitHub Pages
 - `f1_dashboard/api.py`: cliente de la API de [OpenF1](https://openf1.org)
 - `f1_dashboard/gaps.py`: cálculo de diferencias vuelta a vuelta
+- `f1_dashboard/stints.py`: stints de neumáticos
 - `f1_dashboard/charts.py`: gráficos
-- `data/races/`: diferencias ya calculadas de cada carrera
+- `data/races/`: diferencias y stints ya calculados de cada carrera

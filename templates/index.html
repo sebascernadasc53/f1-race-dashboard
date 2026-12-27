@@ -11,6 +11,7 @@
   label { display: grid; gap: 4px; }
   select { font: inherit; padding: 6px; }
   #chart { height: 620px; }
+  #stints { height: 640px; }
   .note { color: #a0a0a8; }
   .table { overflow-x: auto; }
   table { border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
@@ -32,6 +33,13 @@
   <summary>Ver los datos en una tabla (segundos)</summary>
   <div class="table"><table id="table"></table></div>
 </details>
+<h2>Stints de neumáticos</h2>
+<p class="note">Pilotos en orden de llegada. Las vueltas están alineadas con el gráfico de arriba: al ampliar uno, se amplía el otro.</p>
+<div id="stints"></div>
+<details>
+  <summary>Ver los stints en una tabla</summary>
+  <div class="table"><table id="stints-table"></table></div>
+</details>
 <script>
 const races = __RACES__;
 const year = document.getElementById("year");
@@ -39,6 +47,8 @@ const race = document.getElementById("race");
 const info = document.getElementById("info");
 const chart = document.getElementById("chart");
 const table = document.getElementById("table");
+const stints = document.getElementById("stints");
+const stintsTable = document.getElementById("stints-table");
 
 function row(tag, values) {
   const tr = document.createElement("tr");
@@ -59,21 +69,48 @@ function showTable(drivers) {
   }
 }
 
+function showStintsTable(figure) {
+  const rows = figure.data.flatMap(t => t.y.map((code, i) => [code, t.name, ...t.customdata[i]]));
+  const order = figure.layout.yaxis.categoryarray;
+  rows.sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]) || a[2] - b[2]);
+  stintsTable.replaceChildren(
+    row("th", ["Piloto", "Neumático", "Desde", "Hasta", "Vueltas de uso previo"]),
+    ...rows.map(values => row("td", values)));
+}
+
+// Copia en un gráfico las vueltas que se amplían en el otro
+function syncLaps(from, to) {
+  from.on("plotly_relayout", () => {
+    const range = from.layout.xaxis.range;
+    if (range.some((lap, i) => Math.abs(lap - to.layout.xaxis.range[i]) > 0.001)) {
+      Plotly.relayout(to, { "xaxis.range": [...range] });
+    }
+  });
+}
+
 async function showRace() {
   const r = races.find(r => r.session_key === Number(race.value));
   info.textContent = `${r.location}, ${r.country_name} · ${r.date_start.slice(0, 10)} · session_key: ${r.session_key}`;
   const response = await fetch(`charts/${r.session_key}.json`);
-  const figure = response.ok ? await response.json() : null;
+  const figures = response.ok ? await response.json() : null;
   // Si entretanto se ha elegido otra carrera, se descarta esta
   if (Number(race.value) !== r.session_key) return;
-  if (!figure) {
+  if (!figures) {
     info.textContent += " · No se han podido cargar los datos";
-    Plotly.purge(chart);
-    table.replaceChildren();
+    [chart, stints].forEach(Plotly.purge);
+    [table, stintsTable].forEach(t => t.replaceChildren());
     return;
   }
-  Plotly.react(chart, figure.data, figure.layout, { responsive: true, displaylogo: false });
-  showTable(figure.data);
+  const config = { responsive: true, displaylogo: false };
+  await Promise.all([
+    Plotly.react(chart, figures.gaps.data, figures.gaps.layout, config),
+    Plotly.react(stints, figures.stints.data, figures.stints.layout, config),
+  ]);
+  [chart, stints].forEach(c => c.removeAllListeners("plotly_relayout"));
+  syncLaps(chart, stints);
+  syncLaps(stints, chart);
+  showTable(figures.gaps.data);
+  showStintsTable(figures.stints);
 }
 
 function showYear() {

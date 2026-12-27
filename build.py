@@ -7,8 +7,9 @@ import pandas as pd
 from plotly.offline import get_plotlyjs
 
 from f1_dashboard.api import fetch, get_races
-from f1_dashboard.charts import gaps_figure
+from f1_dashboard.charts import gaps_figure, stints_figure
 from f1_dashboard.gaps import lap_gaps
+from f1_dashboard.stints import driver_stints
 
 ROOT = Path(__file__).parent
 RACES = ROOT / "data" / "races"
@@ -36,10 +37,12 @@ def process_race(
     intervals: pd.DataFrame,
     positions: pd.DataFrame,
     drivers: pd.DataFrame,
+    stints: pd.DataFrame,
 ) -> dict:
-    """Diferencias por vuelta de cada piloto, en orden de llegada."""
+    """Diferencias por vuelta y stints de cada piloto, en orden de llegada."""
     gaps = lap_gaps(laps, intervals, positions)
     info = drivers.drop_duplicates("driver_number").set_index("driver_number")
+    tyres = driver_stints(stints)
     result = []
     for number, rows in gaps.groupby("driver_number"):
         driver = info.loc[number]
@@ -52,6 +55,7 @@ def process_race(
                 "laps": rows["lap_number"].tolist(),
                 "gaps": rows["gap"].tolist(),
                 "positions": rows["position"].astype(int).tolist(),
+                "stints": tyres.get(number, []),
             }
         )
     # Primero quien completó más vueltas; a igualdad, por posición final
@@ -64,7 +68,7 @@ def load_race(session_key: int) -> dict:
     path = RACES / f"{session_key}.json"
     if not path.exists():
         print(f"Descargando la carrera {session_key}")
-        endpoints = ("laps", "intervals", "position", "drivers")
+        endpoints = ("laps", "intervals", "position", "drivers", "stints")
         race = process_race(*(fetch(name, session_key=session_key) for name in endpoints))
         RACES.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(race, ensure_ascii=False), encoding="utf-8")
@@ -76,8 +80,12 @@ def main() -> None:
     charts = SITE / "charts"
     charts.mkdir(parents=True, exist_ok=True)
     for session_key in races["session_key"]:
-        figure = gaps_figure(load_race(session_key))
-        (charts / f"{session_key}.json").write_text(figure.to_json(), encoding="utf-8")
+        race = load_race(session_key)
+        figures = {
+            "gaps": gaps_figure(race).to_plotly_json(),
+            "stints": stints_figure(race).to_plotly_json(),
+        }
+        (charts / f"{session_key}.json").write_text(json.dumps(figures), encoding="utf-8")
 
     # Se escapa "<" para que los datos no puedan cerrar la etiqueta <script>
     data = races.to_json(orient="records").replace("<", "\\u003c")

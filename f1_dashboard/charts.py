@@ -7,12 +7,28 @@ MUTED = "#a0a0a8"
 GRID = "#2c2c34"
 SURFACE = "#17171c"
 VISIBLE_DRIVERS = 10
+# Márgenes laterales comunes, para que las vueltas de ambos gráficos queden alineadas
+MARGIN = {"l": 60, "r": 90, "autoexpand": False}
+
+# Colores de Pirelli; la inicial en la barra evita depender solo del color
+COMPOUNDS = {
+    "SOFT": ("Blando", "S", "#e8413c"),
+    "MEDIUM": ("Medio", "M", "#f2c230"),
+    "HARD": ("Duro", "H", "#e8e8ea"),
+    "INTERMEDIATE": ("Intermedio", "I", "#3fae49"),
+    "WET": ("Lluvia", "W", "#3f86e0"),
+    "UNKNOWN": ("Desconocido", "?", "#8a8a92"),
+}
 
 
 def _fill_laps(driver: dict, column: str) -> list:
     """Valores de todas las vueltas; None corta la línea donde faltan datos."""
     values = dict(zip(driver["laps"], driver[column]))
     return [values.get(lap) for lap in range(driver["laps"][0], driver["laps"][-1] + 1)]
+
+
+def _lap_range(race: dict) -> list:
+    return [0, max(driver["laps"][-1] for driver in race["drivers"]) + 0.5]
 
 
 def gaps_figure(race: dict) -> go.Figure:
@@ -49,10 +65,70 @@ def gaps_figure(race: dict) -> go.Figure:
         paper_bgcolor=SURFACE,
         plot_bgcolor=SURFACE,
         font={"family": "system-ui, sans-serif", "color": INK},
-        margin={"l": 60, "r": 16, "t": 16, "b": 50},
+        margin={**MARGIN, "t": 16, "b": 50},
         hovermode="x unified",
         hoverlabel={"bgcolor": SURFACE, "bordercolor": GRID, "font": {"color": INK}},
-        xaxis={**axis, "title": "Vuelta", "hoverformat": "d", "unifiedhovertitle": {"text": "Vuelta %{x}"}},
+        xaxis={**axis, "title": "Vuelta", "range": _lap_range(race), "hoverformat": "d", "unifiedhovertitle": {"text": "Vuelta %{x}"}},
         yaxis={**axis, "title": "Segundos tras el líder", "range": [top, -top * 0.02]},
+    )
+    return figure
+
+
+def stints_figure(race: dict) -> go.Figure:
+    """Neumáticos de cada piloto a lo largo de la carrera, en orden de llegada."""
+    figure = go.Figure()
+    for compound, (name, initial, colour) in COMPOUNDS.items():
+        stints = [
+            (driver["code"], stint)
+            for driver in race["drivers"]
+            for stint in driver["stints"]
+            if stint["compound"] == compound
+        ]
+        if not stints:
+            continue
+        figure.add_bar(
+            orientation="h",
+            name=f"{name} ({initial})",
+            y=[code for code, _ in stints],
+            # La vuelta n va de n-1 a n: así el cambio coincide con la parada en el otro gráfico
+            base=[stint["start"] - 1 for _, stint in stints],
+            x=[stint["end"] - stint["start"] + 1 for _, stint in stints],
+            customdata=[[stint["start"], stint["end"], stint["age"]] for _, stint in stints],
+            text=initial,
+            textposition="inside",
+            insidetextanchor="middle",
+            textangle=0,
+            textfont={"color": SURFACE},
+            marker={"color": colour, "line": {"color": SURFACE, "width": 2}},
+            hovertemplate=(
+                f"<b>%{{y}} · {name}</b><br>Vueltas %{{customdata[0]}}–%{{customdata[1]}} (%{{x}})"
+                "<br>Usado antes: %{customdata[2]} vueltas<extra></extra>"
+            ),
+        )
+
+    codes = [driver["code"] for driver in race["drivers"]]
+    axis = {"gridcolor": GRID, "zeroline": False, "tickfont": {"color": MUTED}}
+    figure.update_layout(
+        template="none",
+        paper_bgcolor=SURFACE,
+        plot_bgcolor=SURFACE,
+        font={"family": "system-ui, sans-serif", "color": INK},
+        margin={**MARGIN, "t": 60, "b": 50},
+        barmode="overlay",
+        bargap=0.2,
+        showlegend=True,
+        legend={"orientation": "h", "x": 0, "y": 1, "yanchor": "bottom"},
+        hoverlabel={"bgcolor": SURFACE, "bordercolor": GRID, "font": {"color": INK}},
+        xaxis={**axis, "title": "Vuelta", "range": _lap_range(race)},
+        yaxis={
+            **axis,
+            "showgrid": False,
+            "categoryorder": "array",
+            "categoryarray": codes,
+            "range": [len(codes) - 0.5, -0.5],
+            "tickmode": "array",
+            "tickvals": codes,
+            "fixedrange": True,
+        },
     )
     return figure
