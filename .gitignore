@@ -1,1 +1,7 @@
 priv/
+.venv/
+__pycache__/
+
+# Datos descargados de OpenF1
+data/*
+!data/.gitkeep
