@@ -75,7 +75,10 @@ def gaps_figure(race: dict) -> go.Figure:
 
 
 def stints_figure(race: dict) -> go.Figure:
-    """Neumáticos de cada piloto a lo largo de la carrera, en orden de llegada."""
+    """Neumáticos de cada piloto a lo largo de la carrera, en orden de llegada.
+
+    Los neumáticos usados (con vueltas previas al montarlos) van rayados.
+    """
     figure = go.Figure()
     for compound, (name, initial, colour) in COMPOUNDS.items():
         stints = [
@@ -84,27 +87,46 @@ def stints_figure(race: dict) -> go.Figure:
             for stint in driver["stints"]
             if stint["compound"] == compound
         ]
-        if not stints:
-            continue
-        figure.add_bar(
-            orientation="h",
-            name=f"{name} ({initial})",
-            y=[code for code, _ in stints],
-            # La vuelta n va de n-1 a n: así el cambio coincide con la parada en el otro gráfico
-            base=[stint["start"] - 1 for _, stint in stints],
-            x=[stint["end"] - stint["start"] + 1 for _, stint in stints],
-            customdata=[[stint["start"], stint["end"], stint["age"]] for _, stint in stints],
-            text=initial,
-            textposition="inside",
-            insidetextanchor="middle",
-            textangle=0,
-            textfont={"color": SURFACE},
-            marker={"color": colour, "line": {"color": SURFACE, "width": 2}},
-            hovertemplate=(
-                f"<b>%{{y}} · {name}</b><br>Vueltas %{{customdata[0]}}–%{{customdata[1]}} (%{{x}})"
-                "<br>Usado antes: %{customdata[2]} vueltas<extra></extra>"
-            ),
-        )
+        new = [item for item in stints if item[1]["age"] == 0]
+        used = [item for item in stints if item[1]["age"] > 0]
+        for group, pattern, condition in (
+            (new, "", "Nuevo"),
+            (used, "/", "Usado: %{customdata[2]} vueltas previas"),
+        ):
+            if not group:
+                continue
+            figure.add_bar(
+                orientation="h",
+                name=f"{name} ({initial})",
+                legendgroup=compound,
+                showlegend=group is new or not new,
+                y=[code for code, _ in group],
+                # La vuelta n va de n-1 a n: así el cambio coincide con la parada en el otro gráfico
+                base=[stint["start"] - 1 for _, stint in group],
+                x=[stint["end"] - stint["start"] + 1 for _, stint in group],
+                customdata=[[stint["start"], stint["end"], stint["age"]] for _, stint in group],
+                text=f"<b>{initial}</b>",
+                textposition="inside",
+                insidetextanchor="middle",
+                textangle=0,
+                textfont={"color": SURFACE},
+                marker={
+                    "color": colour,
+                    "line": {"color": SURFACE, "width": 2},
+                    "pattern": {
+                        "shape": pattern,
+                        "fillmode": "overlay",
+                        "fgcolor": SURFACE,
+                        "fgopacity": 0.45,
+                        "size": 7,
+                        "solidity": 0.25,
+                    },
+                },
+                hovertemplate=(
+                    f"<b>%{{y}} · {name}</b><br>Vueltas %{{customdata[0]}}–%{{customdata[1]}} (%{{x}})"
+                    f"<br>{condition}<extra></extra>"
+                ),
+            )
 
     codes = [driver["code"] for driver in race["drivers"]]
     axis = {"gridcolor": GRID, "zeroline": False, "tickfont": {"color": MUTED}}

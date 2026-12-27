@@ -34,7 +34,7 @@
   <div class="table"><table id="table"></table></div>
 </details>
 <h2>Stints de neumáticos</h2>
-<p class="note">Pilotos en orden de llegada. Las vueltas están alineadas con el gráfico de arriba: al ampliar uno, se amplía el otro.</p>
+<p class="note">Barra lisa: neumático nuevo. Barra rayada: usado, con vueltas previas al montarlo. Pilotos en orden de llegada. Las vueltas están alineadas con el gráfico de arriba: al ampliar uno, se amplía el otro.</p>
 <div id="stints"></div>
 <details>
   <summary>Ver los stints en una tabla</summary>
@@ -70,11 +70,14 @@ function showTable(drivers) {
 }
 
 function showStintsTable(figure) {
-  const rows = figure.data.flatMap(t => t.y.map((code, i) => [code, t.name, ...t.customdata[i]]));
+  const rows = figure.data.flatMap(t => t.y.map((code, i) => {
+    const [start, end, age] = t.customdata[i];
+    return [code, t.name, start, end, age ? "Usado" : "Nuevo", age];
+  }));
   const order = figure.layout.yaxis.categoryarray;
   rows.sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]) || a[2] - b[2]);
   stintsTable.replaceChildren(
-    row("th", ["Piloto", "Neumático", "Desde", "Hasta", "Vueltas de uso previo"]),
+    row("th", ["Piloto", "Neumático", "Desde", "Hasta", "Estado", "Vueltas previas"]),
     ...rows.map(values => row("td", values)));
 }
 
@@ -91,12 +94,17 @@ function syncLaps(from, to) {
 async function showRace() {
   const r = races.find(r => r.session_key === Number(race.value));
   info.textContent = `${r.location}, ${r.country_name} · ${r.date_start.slice(0, 10)} · session_key: ${r.session_key}`;
-  const response = await fetch(`charts/${r.session_key}.json`);
-  const figures = response.ok ? await response.json() : null;
+  let figures = null;
+  try {
+    const response = await fetch(`charts/${r.session_key}.json?v=${r.version}`);
+    if (response.ok) figures = await response.json();
+  } catch (error) {
+    console.error(error);
+  }
   // Si entretanto se ha elegido otra carrera, se descarta esta
   if (Number(race.value) !== r.session_key) return;
   if (!figures) {
-    info.textContent += " · No se han podido cargar los datos";
+    info.textContent += " · No se han podido cargar los datos. Recarga la página para reintentarlo.";
     [chart, stints].forEach(Plotly.purge);
     [table, stintsTable].forEach(t => t.replaceChildren());
     return;

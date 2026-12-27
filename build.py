@@ -1,5 +1,6 @@
 """Genera la página estática en site/: python build.py"""
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -79,13 +80,18 @@ def main() -> None:
     races = finished_races()
     charts = SITE / "charts"
     charts.mkdir(parents=True, exist_ok=True)
+    versions = []
     for session_key in races["session_key"]:
         race = load_race(session_key)
         figures = {
             "gaps": gaps_figure(race).to_plotly_json(),
             "stints": stints_figure(race).to_plotly_json(),
         }
-        (charts / f"{session_key}.json").write_text(json.dumps(figures), encoding="utf-8")
+        content = json.dumps(figures)
+        (charts / f"{session_key}.json").write_text(content, encoding="utf-8")
+        versions.append(hashlib.sha256(content.encode()).hexdigest()[:8])
+    # Va en la URL de cada carrera, para que el navegador no use una copia antigua
+    races = races.assign(version=versions)
 
     # Se escapa "<" para que los datos no puedan cerrar la etiqueta <script>
     data = races.to_json(orient="records").replace("<", "\\u003c")
