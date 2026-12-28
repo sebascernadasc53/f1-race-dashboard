@@ -18,7 +18,7 @@
   :focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
   .panel { background: var(--panel); border-radius: 8px; padding: 8px 10px; min-width: 0; min-height: 0; }
 
-  #app { display: grid; height: 100vh; gap: 8px; padding: 8px; grid-template: "controls controls controls" auto "status status status" 92px "tower map side" minmax(0, 1fr) "tower events side" 168px / 484px minmax(0, 1fr) minmax(280px, 24vw); }
+  #app { display: grid; height: 100vh; gap: 8px; padding: 8px; grid-template: "controls controls controls" auto "status status status" 92px "tower map side" minmax(0, 1fr) "tower events side" 168px "legal legal legal" auto / 484px minmax(0, 1fr) minmax(280px, 24vw); }
   .controls { grid-area: controls; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
   .controls > div { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
   #lap-form { display: flex; align-items: center; gap: 5px; }
@@ -148,9 +148,11 @@
   #events i { width: 4px; height: 14px; border-radius: 2px; }
   #events .new { background: #2d3342; border-radius: 4px; }
 
+  .legal { grid-area: legal; color: var(--soft); font-size: 11px; text-align: center; }
+
   #notice { padding: 24px; }
   @media (max-width: 1150px) {
-    #app { height: auto; grid-template: "controls" auto "status" auto "map" 56vw "tower" 620px "side" 700px "events" 220px / minmax(0, 1fr); }
+    #app { height: auto; grid-template: "controls" auto "status" auto "map" 56vw "tower" 620px "side" 700px "events" 220px "legal" auto / minmax(0, 1fr); }
     .status { grid-template-columns: 1fr 1fr; }
     .status > :nth-child(n+3) { grid-column: 1 / -1; }
     .weather { gap: 0 12px; justify-content: space-between; }
@@ -159,7 +161,7 @@
     .tower-head, .driver { grid-template-columns: 20px 44px 50px 48px 22px 58px 38px minmax(0, 1fr); font-size: 12px; gap: 3px; }
   }
   @media (max-height: 760px) and (min-width: 1151px) {
-    #app { grid-template-rows: auto 88px minmax(0, 1fr) 120px; }
+    #app { grid-template-rows: auto 88px minmax(0, 1fr) 120px auto; }
   }
   @media (prefers-reduced-motion: reduce) { .driver { transition: none; } }
 </style>
@@ -223,6 +225,8 @@
     <div class="filters" id="filters" role="group" aria-label="Eventos que se muestran"><h2>Eventos</h2></div>
     <ul id="events"></ul>
   </div>
+
+  <footer class="legal">Proyecto no oficial y sin ánimo de lucro, no asociado con Formula 1, la FIA ni ningún equipo. F1 y las marcas relacionadas son de Formula One Licensing B.V. Datos: <a href="https://openf1.org">OpenF1</a> (<a href="https://creativecommons.org/licenses/by-nc-sa/4.0/deed.es">CC BY-NC-SA 4.0</a>) y otros. <a href="https://github.com/sebascernadasc53/f1-race-dashboard#aviso-legal">Aviso legal</a></footer>
 </main>
 <script>
 const replays = __REPLAYS__;

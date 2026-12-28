@@ -56,3 +56,28 @@ Cada push a `main` genera la página y la publica en GitHub Pages. Además, cada
 - `data/telemetry/`: vuelta rápida y telemetría de la mejor vuelta de cada piloto
 - `data/circuits/`: trazados de los circuitos que faltan en la fuente habitual (de momento, Madring)
 - `data/replays/`: datos del modo reproducción de las carreras preparadas
+
+## Procedencia de los datos
+
+| Datos | Fuente |
+|---|---|
+| Vueltas, posiciones, diferencias, neumáticos, paradas, mensajes de dirección de carrera, meteorología, telemetría y posición de los coches en pista | [OpenF1](https://openf1.org), con licencia [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.es) |
+| Trazado, curvas y sectores de comisarios de los circuitos | API de [MultiViewer](https://multiviewer.app), enlazada desde OpenF1 |
+| Trazado de Madring | Elaboración propia con las posiciones de OpenF1 y el [plano del circuito](https://www.fia.com/system/files/decision-document/2026_madrid_event_-_circuit_map_-_madrid_2026.pdf) publicado por la FIA |
+| Líneas de detección y activación del modo overtake | Documentos «Power Unit Information» que publica la [FIA](https://www.fia.com) en cada carrera de 2026 |
+
+Los datos de `data/` no son una copia literal de las fuentes: están filtrados, corregidos y transformados. Algunos no los publica nadie y se deducen, así que son aproximados:
+
+- **Modo overtake disponible:** se calcula con la regla del reglamento y el paso de cada coche por las líneas de detección.
+- **Adelantamientos:** se descartan los cambios de posición que se deshacen al momento y se completan los que faltan a partir de las posiciones.
+- **Entrada en boxes de quien se retira allí y coches parados en pista:** se deducen de la posición de los coches.
+
+Los datos pueden contener errores u omisiones y no sustituyen a los resultados oficiales. Los obtenidos de OpenF1 y sus derivados se comparten con su misma licencia, que exige citar la fuente y no permite el uso comercial.
+
+## Aviso legal
+
+Este es un proyecto personal, no oficial y sin ánimo de lucro, hecho por afición y con fines informativos y educativos. No está asociado, afiliado, patrocinado ni respaldado por Formula 1, Formula One Management, la FIA ni ningún equipo, piloto u organizador.
+
+F1, FORMULA ONE, FORMULA 1, FIA FORMULA ONE WORLD CHAMPIONSHIP, GRAND PRIX y las marcas relacionadas son marcas registradas de Formula One Licensing B.V. El resto de marcas y nombres pertenecen a sus respectivos propietarios y solo se usan para identificar aquello a lo que se refieren.
+
+Este proyecto no incluye ni distribuye imágenes, audio ni vídeo de las retransmisiones, ni pretende sustituir a ningún producto o servicio oficial. Si eres titular de algún derecho y crees que algún contenido no debería estar aquí, abre una *issue* en este repositorio y se revisará.

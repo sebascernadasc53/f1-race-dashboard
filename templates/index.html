@@ -37,6 +37,7 @@
   table { border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
   th, td { padding: 4px 8px; text-align: right; border-bottom: 1px solid #2c2c34; }
   .text th, .text td { text-align: left; }
+  footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid #2c2c34; color: #a0a0a8; font-size: 13px; }
 </style>
 <script src="plotly.min.js"></script>
 </head>
@@ -160,6 +161,10 @@
   <div class="table"><table id="weather-table"></table></div>
 </details>
 </section>
+<footer>
+  <p>Proyecto personal, no oficial y sin ánimo de lucro. No está asociado con Formula 1, Formula One Management, la FIA ni ningún equipo. F1, FORMULA ONE, FORMULA 1, FIA FORMULA ONE WORLD CHAMPIONSHIP, GRAND PRIX y las marcas relacionadas son marcas registradas de Formula One Licensing B.V.</p>
+  <p>Datos de <a href="https://openf1.org">OpenF1</a> (<a href="https://creativecommons.org/licenses/by-nc-sa/4.0/deed.es">CC BY-NC-SA 4.0</a>), transformados; pueden contener errores. <a href="https://github.com/sebascernadasc53/f1-race-dashboard#procedencia-de-los-datos">Procedencia de los datos</a> · <a href="https://github.com/sebascernadasc53/f1-race-dashboard#aviso-legal">Aviso legal</a></p>
+</footer>
 <script>
 const races = __RACES__;
 const year = document.getElementById("year");
