@@ -41,6 +41,7 @@ ROOT = Path(__file__).parent
 RACES = ROOT / "data" / "races"
 TELEMETRY = ROOT / "data" / "telemetry"
 REPLAYS = ROOT / "data" / "replays"
+CIRCUITS = ROOT / "data" / "circuits"
 SITE = ROOT / "site"
 FIRST_YEAR = 2023  # OpenF1 no tiene datos anteriores
 LAST_WITHOUT_PITS = 9094  # OpenF1 no tiene /pit de las primeras carreras de 2023
@@ -232,7 +233,10 @@ def download_replay(year: int, circuit: str) -> None:
     lines = overtake_lines(year, race["circuit_short_name"])
     if year >= 2026 and lines is None:
         print("Sin modo overtake: faltan las líneas de este circuito en f1_dashboard/overtake.py")
-    replay = build_replay(tables, locations, fetch_circuit(meeting["circuit_info_url"]), lines)
+    # Trazados propios, para los circuitos que faltan en el servidor al que enlaza OpenF1
+    own = CIRCUITS / f"{race['circuit_short_name']}.json"
+    shape = json.loads(own.read_text(encoding="utf-8")) if own.exists() else fetch_circuit(meeting["circuit_info_url"])
+    replay = build_replay(tables, locations, shape, lines)
     REPLAYS.mkdir(parents=True, exist_ok=True)
     content = json.dumps(replay, ensure_ascii=False, separators=(",", ":"))
     (REPLAYS / f"{session_key}.json").write_text(content, encoding="utf-8")

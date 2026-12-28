@@ -54,4 +54,5 @@ Cada push a `main` genera la página y la publica en GitHub Pages. Además, cada
 - `f1_dashboard/charts.py`: gráficos
 - `data/races/`: datos ya calculados de cada carrera
 - `data/telemetry/`: vuelta rápida y telemetría de la mejor vuelta de cada piloto
+- `data/circuits/`: trazados de los circuitos que faltan en la fuente habitual (de momento, Madring)
 - `data/replays/`: datos del modo reproducción de las carreras preparadas

@@ -18,7 +18,7 @@ ENABLED_MARGIN = 2  # segundos: el aviso se envía justo al pasar el líder por 
 # Metro de detección, metro de activación y longitud oficial del circuito, según el documento
 # "Power Unit Information" que publica la FIA en cada carrera de 2026:
 # https://api.fia.com/system/files/decision-document/2026_italian_grand_prix_-_power_unit_information.pdf
-# Faltan Zandvoort (sin documento) y Madring (publicado sin las líneas).
+# Falta Zandvoort (sin documento).
 LINES = {
     "Melbourne": (4650, 4713, 5278),
     "Shanghai": (5130, 5250, 5451),
@@ -32,6 +32,7 @@ LINES = {
     "Spa-Francorchamps": (6745, 6885, 7004),
     "Hungaroring": (3974, 4121, 4381),
     "Monza": (5050, 5249, 5793),
+    "Madring": (5160, 5230, 5416),
     "Baku": (4177, 4270, 6003),
     "Kuala Lumpur": (5110, 5160, 5543),
     "Singapore": (4350, 4430, 4927),
