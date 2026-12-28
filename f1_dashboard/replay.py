@@ -21,7 +21,14 @@ AFTER = 60  # y después de que llegue el último
 STOPPED = 2  # m/s: por debajo, el coche está parado
 RETIRED_STOP = 45  # segundos parado a partir de los cuales es un abandono, no una parada
 RESTART_WAIT = 90  # segundos como mucho entre la salida parada y la apertura del pit lane
-UNDONE_OVERTAKE = 5  # segundos: si se deshace antes, es ruido de las posiciones
+UNDONE_OVERTAKE = 2  # segundos: si se deshace antes, es ruido de las posiciones
+HELD_PLACE = 8  # segundos que dura un cambio de posición para darlo por bueno si OpenF1 no lo explica
+SAME_CHANGE = 10  # segundos como mucho entre dos avisos del mismo cambio
+SUMMARY_NAMES = 3  # pilotos que más ganan y que más pierden en el resumen de una salida
+SHORTEST_LAP = 50  # segundos: ninguna vuelta completa dura menos
+STRAGGLERS = 30  # segundos tras el primero que se espera a los demás para resumir una salida
+STOPPED_SHOWN = (30, 120)  # segundos, mínimo y máximo, que se señala en el mapa un coche parado
+IN_PIT_LANE = 12  # metros: a menos distancia del recorrido de otros por boxes, el coche está en boxes
 CHAIN_LENGTH = 4  # adelantamientos seguidos a un mismo piloto que se cuentan como uno
 CHAIN_GAP = 3  # segundos como mucho entre ellos
 PIT_EXIT_MARGIN = 5  # segundos que tarda en actualizarse la posición tras salir de boxes
@@ -113,11 +120,18 @@ def build_replay(
     out = _retirements(laps, results, paths)
     tyres = _tyres(tables["stints"], laps, pits)
     track = Track(circuit)
+    _pit_retirements(pits, out, paths, track)
     overtake = None
     if overtake_lines:
         overtake = overtake_mode(locations, track, overtake_lines, race_control, pits, out)
     positions = tables["position"].assign(t=seconds(tables["position"]["date"])).sort_values("t")
     intervals = tables["intervals"].assign(t=seconds(tables["intervals"]["date"])).sort_values("t")
+
+    places = {
+        number: _readings(positions[positions["driver_number"] == number], ["position"]) for number in codes
+    }
+    sectors = _sector_flags(race_control)
+    shape = _circuit(circuit, track)
 
     result = []
     for number, driver in drivers.iterrows():
@@ -129,7 +143,7 @@ def build_replay(
                 "name": driver["full_name"],
                 "team": driver["team_name"],
                 "colour": driver["team_colour"] or "9A9AA2",
-                "positions": _readings(positions[positions["driver_number"] == number], ["position"]),
+                "positions": places[number],
                 "gaps": _readings(
                     intervals[intervals["driver_number"] == number], ["gap_to_leader", "interval"]
                 ),
@@ -137,6 +151,7 @@ def build_replay(
                 "tyres": tyres.get(number, []),
                 "pits": [[pit["in"], pit["out"]] for pit in pits.get(number, [])],
                 "out": out.get(number),
+                "stopped": _stopped(number, out, pits, paths, track, shape["sectors"], sectors),
                 "overtake": None
                 if overtake is None
                 else [[round(since, 1), round(min(until, end), 1)] for since, until in overtake.get(number, [])],
@@ -157,7 +172,7 @@ def build_replay(
             {key: round(value, 1) if isinstance(value, float) else value for key, value in phase.items()}
             for phase in phases
         ],
-        "sectors": _sector_flags(race_control),
+        "sectors": sectors,
         "messages": [
             {
                 "t": round(row.t, 1),
@@ -170,9 +185,9 @@ def build_replay(
         "weather": _weather(tables["weather"].assign(t=seconds(tables["weather"]["date"]))),
         "events": _events(
             tables.get("overtakes", pd.DataFrame()), seconds, codes, lap_rows, deletions, pits, tyres, out,
-            phases, stewards, finish,
+            phases, stewards, finish, places,
         ),
-        "circuit": _circuit(circuit, track) | {"profile": _profile(laps, paths, track, phases)},
+        "circuit": shape | {"profile": _profile(laps, paths, track, phases)},
     }
 
 
@@ -318,6 +333,68 @@ def _retirements(laps: pd.DataFrame, results: pd.DataFrame, paths: dict[int, np.
     return result
 
 
+def _pit_retirements(pits: dict, out: dict[int, float], paths: dict[int, np.ndarray], track: Track) -> None:
+    """Añade la entrada en boxes de quien se retira allí: OpenF1 solo da los pasos con salida."""
+    passes = [
+        (paths[number][round(pit["in"]) + BEFORE : round(pit["out"]) + BEFORE + 1])
+        for number, rows in pits.items()
+        if number in paths
+        for pit in rows
+        if pit["out"] - pit["in"] < 120
+    ]
+    passes = [path for path in passes if len(path)]
+    if not passes:
+        return
+    lane = np.concatenate(passes)
+    entry = np.median([path[0] for path in passes], axis=0)
+    for number, t in out.items():
+        path = paths.get(number)
+        if t <= 0 or path is None or not len(path):
+            continue
+        stop = path[round(t) + BEFORE]
+        to_lane = np.hypot(*(lane - stop).T).min()
+        to_track = np.hypot(track.x - stop[0], track.y - stop[1]).min()
+        if to_lane > IN_PIT_LANE or to_track < to_lane:
+            continue
+        # Entró la última vez que pasó por donde empieza el pit lane
+        since = max(round(t) - 90, 0)
+        approach = path[since + BEFORE : round(t) + BEFORE + 1]
+        entered = since + int(np.hypot(*(approach - entry).T).argmin())
+        if not any(pit["in"] <= t <= pit["out"] for pit in pits.get(number, [])):
+            pits.setdefault(number, []).append(
+                {"in": float(entered), "out": t + 10, "stop": None, "red": False, "retired": True}
+            )
+
+
+def _stopped(number, out, pits, paths, track, marshal_sectors, flags) -> list[float] | None:
+    """Desde cuándo y hasta cuándo se señala en el mapa a quien se queda parado en la pista.
+
+    Hasta que se retira la bandera amarilla de su sector, dentro de unos límites.
+    """
+    t = out.get(number)
+    path = paths.get(number)
+    if not t or path is None or not len(path) or any(pit.get("retired") for pit in pits.get(number, [])):
+        return None
+    shortest, longest = STOPPED_SHOWN
+    until = t + shortest
+    x, y = path[round(t) + BEFORE]
+    metres = track.locate(np.array([x]), np.array([y]))[0]
+    if marshal_sectors:
+        starts = sorted(marshal_sectors, key=lambda sector: sector["from"])
+        sector = next((s for s in reversed(starts) if s["from"] <= metres), starts[-1])["number"]
+        yellow = False
+        for change in flags:
+            if change["t"] > t + longest:
+                break
+            if change["sector"] in (sector, None):
+                if yellow and change["kind"] == "clear" and change["t"] > until:
+                    until = change["t"]
+                yellow = change["kind"] in ("yellow", "double")
+        if yellow:
+            until = t + longest
+    return [t, round(until, 1)]
+
+
 def _tyres(stints: pd.DataFrame, laps: pd.DataFrame, pits: dict[int, list[dict]]) -> dict[int, list[dict]]:
     """Neumáticos de cada piloto y desde cuándo los lleva."""
     result = {}
@@ -437,36 +514,71 @@ def _weather(weather: pd.DataFrame) -> list[dict]:
     ]
 
 
-def _overtakes(overtakes: pd.DataFrame, seconds, codes, pits, out, phases, finish) -> list[dict]:
-    """Adelantamientos en pista: sin paradas, abandonos, neutralizaciones ni cambios que se deshacen."""
-    if overtakes.empty:
-        return []
-    neutral = [(phase["from"], phase.get("green", phase["to"])) for phase in phases]
-    rows = [
-        (t, int(a), int(b), int(position))
-        for t, a, b, position in zip(
-            seconds(overtakes["date"]),
-            overtakes["overtaking_driver_number"],
-            overtakes["overtaken_driver_number"],
-            overtakes["position"],
-        )
-        if a in codes and b in codes
-    ]
+def _place(places: dict[int, list[list]], number: int, t: float) -> int | None:
+    """Posición de un piloto en un instante."""
+    return next((place for since, place in reversed(places.get(number, [])) if since <= t), None)
+
+
+def _place_changes(places: dict[int, list[list]], until: float) -> list[tuple]:
+    """Cambios de orden entre dos pilotos que duran, como (hora, gana, pierde, posición)."""
+    times = np.arange(0, int(until) + 1)
+    order = {}
+    for number, readings in places.items():
+        if readings:
+            since = np.array([reading[0] for reading in readings])
+            values = np.array([reading[1] for reading in readings])
+            order[number] = values[np.maximum(np.searchsorted(since, times, side="right") - 1, 0)]
+    result = []
+    for a, ahead in order.items():
+        for b, behind in order.items():
+            if a == b:
+                continue
+            leads = ahead < behind
+            for t in np.flatnonzero(leads[1:] & ~leads[:-1]) + 1:
+                if leads[t : t + HELD_PLACE].all() and not leads[max(t - HELD_PLACE, 0) : t].any():
+                    result.append((float(t), a, b, int(ahead[t])))
+    return result
+
+
+def _overtakes(overtakes: pd.DataFrame, seconds, codes, pits, out, phases, finish, places, starts) -> list[dict]:
+    """Cambios de posición en pista: sin paradas, abandonos ni los que se deshacen al momento.
+
+    Los que se deben a una parada se cuentan al salir de boxes, y los de las salidas (`starts`), resumidos.
+    """
+    rows = []
+    if not overtakes.empty:
+        rows = [
+            (t, int(a), int(b), int(position))
+            for t, a, b, position in zip(
+                seconds(overtakes["date"]),
+                overtakes["overtaking_driver_number"],
+                overtakes["overtaken_driver_number"],
+                overtakes["position"],
+            )
+            if a in codes and b in codes
+        ]
+
+    def within(t: float, kinds: tuple) -> bool:
+        return any(p["kind"] in kinds and p["from"] <= t <= p.get("green", p["to"]) for p in phases)
 
     def in_pits(number: int, t: float) -> bool:
         return any(pit["in"] <= t <= pit["out"] + PIT_EXIT_MARGIN for pit in pits.get(number, []))
 
-    rows = sorted(
-        (t, a, b, position)
-        for t, a, b, position in rows
-        if 0 < t <= finish + 120
-        and not any(started <= t <= finished for started, finished in neutral)
-        and not in_pits(a, t)
-        and not in_pits(b, t)
-        and not (b in out and t >= out[b] - RETIRED_STOP)
-    )
+    def valid(row: tuple) -> bool:
+        t, a, b, _ = row
+        return (
+            0 < t <= finish + 120
+            # Un segundo de margen: las posiciones se miran segundo a segundo
+            and not any(since <= t <= until + 1 for _, since, until in starts)
+            and not within(t, ("RED",))
+            and not in_pits(a, t)
+            and not in_pits(b, t)
+            and not (b in out and t >= out[b] - RETIRED_STOP)
+        )
+
+    held = _place_changes(places, finish)
     kept = []
-    for row in rows:
+    for row in sorted(row for row in rows if valid(row) and not within(row[0], ("SC", "VSC"))):
         t, a, b, _ = row
         undone = next(
             (k for k in reversed(kept) if t - k[0] <= UNDONE_OVERTAKE and k[1] == b and k[2] == a), None
@@ -475,7 +587,68 @@ def _overtakes(overtakes: pd.DataFrame, seconds, codes, pits, out, phases, finis
             kept.remove(undone)
         else:
             kept.append(row)
-    return _group_overtakes(kept, codes)
+    # OpenF1 no da todos los cambios: el resto sale de las propias posiciones
+    kept += [
+        row
+        for row in held
+        if valid(row) and not any(abs(row[0] - k[0]) <= SAME_CHANGE and row[1:3] == k[1:3] for k in kept)
+    ]
+    neutral = [row for row in kept if within(row[0], ("SC", "VSC"))]
+    return _group_overtakes(sorted(row for row in kept if row not in neutral), codes) + [
+        {"t": t, "kind": "overtake", "code": codes[a], "text": f"gana la posición a {codes[b]} y es P{position}"}
+        for t, a, b, position in neutral
+    ]
+
+
+def _starts(lap_rows: dict[str, list[dict]], phases: list[dict]) -> list[tuple[str, float, float]]:
+    """Primera vuelta tras la salida y tras cada bandera roja, como (nombre, desde, hasta)."""
+    begins = [("Primera vuelta", 0.0)]
+    begins += [("Reanudación", phase["green"]) for phase in phases if "green" in phase]
+    result = []
+    for title, since in begins:
+        # Vuelta en la que se da la salida: la que acaba primero con tiempo de haberla recorrido
+        ends = [
+            next((row["end"] for row in rows if row["end"] and row["end"] > since + SHORTEST_LAP), None)
+            for rows in lap_rows.values()
+        ]
+        ends = [end for end in ends if end]
+        if ends:
+            # Quien tarda mucho más ha tenido un problema: no se le espera
+            limit = min(ends) + STRAGGLERS
+            result.append((title, since, max(end for end in ends if end <= limit)))
+    return result
+
+
+def _start_summary(places, codes, out, title: str, since: float, until: float) -> list[dict]:
+    """Quiénes ganan y pierden más posiciones en la primera vuelta tras una salida."""
+    changes = []
+    for number, code in codes.items():
+        before, after = _place(places, number, since), _place(places, number, until)
+        if before and after and before != after and not (number in out and out[number] <= until):
+            changes.append((before - after, code, after))
+    events = []
+    for verb, sign in (("ganan", 1), ("pierden", -1)):
+        best = sorted((c for c in changes if c[0] * sign > 0), key=lambda c: (-abs(c[0]), c[2]))[:SUMMARY_NAMES]
+        if best:
+            names = ", ".join(f"{code} {'+' if n > 0 else '−'}{abs(n)} (P{place})" for n, code, place in best)
+            text = f"{title}, los que más {verb}: {names}"
+            events.append({"t": until, "kind": "overtake", "code": None, "text": text})
+    return events
+
+
+def _new_leaders(places, codes, overtakes: list[dict], phases, finish: float) -> list[dict]:
+    """Cambios de líder que no se ven ya como adelantamiento."""
+    changes = {}
+    for t, a, _, place in _place_changes(places, finish):
+        if place == 1 and not any(p["kind"] == "RED" and p["from"] <= t <= p["green"] for p in phases):
+            changes[t] = codes[a]
+    return [
+        {"t": t, "kind": "race", "code": code, "text": "es el nuevo líder"}
+        for t, code in changes.items()
+        if not any(
+            e["code"] == code and e["text"].endswith("es P1") and abs(e["t"] - t) <= SAME_CHANGE for e in overtakes
+        )
+    ]
 
 
 def _group_overtakes(rows: list[tuple], codes: dict[int, str]) -> list[dict]:
@@ -505,9 +678,14 @@ def _group_overtakes(rows: list[tuple], codes: dict[int, str]) -> list[dict]:
     ]
 
 
-def _events(overtakes, seconds, codes, lap_rows, deletions, pits, tyres, out, phases, stewards, finish):
+def _events(overtakes, seconds, codes, lap_rows, deletions, pits, tyres, out, phases, stewards, finish, places):
     names = {"SOFT": "blandos", "MEDIUM": "medios", "HARD": "duros", "INTERMEDIATE": "intermedios", "WET": "de lluvia"}
-    events = _overtakes(overtakes, seconds, codes, pits, out, phases, finish)
+    # Tras una salida hay demasiados cambios: solo se resumen al acabar la vuelta
+    starts = _starts(lap_rows, phases)
+    events = _overtakes(overtakes, seconds, codes, pits, out, phases, finish, places, starts)
+    events += _new_leaders(places, codes, events, phases, finish)
+    for start in starts:
+        events += _start_summary(places, codes, out, *start)
     events.append({"t": 0, "kind": "race", "code": None, "text": "¡Salida!"})
     events.append({"t": finish, "kind": "race", "code": None, "text": "Bandera a cuadros"})
 
@@ -529,19 +707,27 @@ def _events(overtakes, seconds, codes, lap_rows, deletions, pits, tyres, out, ph
             if pit["red"]:
                 continue
             events.append({"t": pit["in"], "kind": "pit", "code": codes[number], "text": "entra en boxes"})
+            if pit.get("retired"):
+                continue
             tyre = next((t for t in tyres.get(number, [])[1:] if t["t"] == pit["out"]), None)
-            parts = [f"sale de boxes ({pit['out'] - pit['in']:.1f} s".replace(".", ",")]
+            before = _place(places, number, pit["in"])
+            after = _place(places, number, pit["out"] + PIT_EXIT_MARGIN)
+            parts = ["sale de boxes"]
+            if before and after:
+                parts.append(f" y pasa de P{before} a P{after}" if before != after else f" y sigue P{after}")
+            if tyre:
+                used = "usados" if tyre["age"] else "nuevos"
+                parts.append(f", con {names.get(tyre['compound'], 'neumáticos')} {used}")
+            parts.append(f" ({pit['out'] - pit['in']:.1f} s".replace(".", ","))
             if pit["stop"]:
                 parts.append(f", parado {pit['stop']} s".replace(".", ","))
             parts.append(")")
-            if tyre:
-                used = "usados" if tyre["age"] else "nuevos"
-                parts.append(f" con {names.get(tyre['compound'], 'neumáticos')} {used}")
             events.append({"t": pit["out"], "kind": "pit", "code": codes[number], "text": "".join(parts)})
 
     for number, t in out.items():
         if number in codes:
-            events.append({"t": t + 10, "kind": "out", "code": codes[number], "text": "se retira"})
+            text = "se retira en boxes" if any(p.get("retired") for p in pits.get(number, [])) else "se retira"
+            events.append({"t": t + 10, "kind": "out", "code": codes[number], "text": text})
 
     for phase in phases:
         events.append({"t": phase["from"], "kind": "race", "code": None, "text": PHASE_NAMES[phase["kind"]]})
