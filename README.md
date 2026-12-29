@@ -54,7 +54,7 @@ Cada push a `main` genera la página y la publica en GitHub Pages. Además, cada
 - `f1_dashboard/charts.py`: gráficos
 - `data/races/`: datos ya calculados de cada carrera
 - `data/telemetry/`: vuelta rápida y telemetría de la mejor vuelta de cada piloto
-- `data/circuits/`: trazados de los circuitos que faltan en la fuente habitual (de momento, Madring)
+- `data/circuits/`: trazados de los circuitos que faltan en la fuente habitual (de momento, Madring y Sepang)
 - `data/replays/`: datos del modo reproducción de las carreras preparadas
 
 ## Procedencia de los datos
@@ -64,6 +64,7 @@ Cada push a `main` genera la página y la publica en GitHub Pages. Además, cada
 | Vueltas, posiciones, diferencias, neumáticos, paradas, mensajes de dirección de carrera, meteorología, telemetría y posición de los coches en pista | [OpenF1](https://openf1.org), con licencia [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.es) |
 | Trazado, curvas y sectores de comisarios de los circuitos | API de [MultiViewer](https://multiviewer.app), enlazada desde OpenF1 |
 | Trazado de Madring | Elaboración propia con las posiciones de OpenF1 y el [plano del circuito](https://www.fia.com/system/files/decision-document/2026_madrid_event_-_circuit_map_-_madrid_2026.pdf) publicado por la FIA |
+| Trazado de Sepang | Elaboración propia con las posiciones de OpenF1 y el [plano del circuito](https://www.fia.com/system/files/decision-document/2026_bahrain_grand_prix_in_malaysia_-_competition_notes_-_circuit_map_pit_lane_drawing_emergency_exits_map_and_red_zone.pdf) publicado por la FIA |
 | Líneas de detección y activación del modo overtake | Documentos «Power Unit Information» que publica la [FIA](https://www.fia.com) en cada carrera de 2026 |
 
 Los datos de `data/` no son una copia literal de las fuentes: están filtrados, corregidos y transformados. Algunos no los publica nadie y se deducen, así que son aproximados:
